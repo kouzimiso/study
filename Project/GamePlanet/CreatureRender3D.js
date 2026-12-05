@@ -38,7 +38,7 @@ function cylGeo(seg){const g=new THREE.CylinderGeometry(1,1,1,seg||12,1,true);g.
 //   ・カウンターシェーディング（背は濃く腹は淡い）、色むら、溝の擬似AO、毛皮の縁の透過光
 //   ・幼体の白い斑点（シカの子のような隠蔽色）
 const SKIN_GLSL=`
-varying vec4 vS;varying vec3 vLP;varying vec3 vWN;
+varying vec4 vS;varying vec4 vP;varying vec3 vLP;varying vec3 vWN;
 float hsh_(vec3 p){p=fract(p*0.3183099+0.1);p*=17.0;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
 float vn_(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.0-2.0*f);
   return mix(mix(mix(hsh_(i),hsh_(i+vec3(1,0,0)),f.x),mix(hsh_(i+vec3(0,1,0)),hsh_(i+vec3(1,1,0)),f.x),f.y),
@@ -47,13 +47,14 @@ float vor_(vec3 x){vec3 i=floor(x),f=fract(x);float d=8.0;
   for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++)for(int c=-1;c<=1;c++){vec3 o=vec3(float(a),float(b),float(c));
     vec3 r=o+vec3(hsh_(i+o),hsh_(i+o+13.1),hsh_(i+o+27.7))-f;d=min(d,dot(r,r));}
   return sqrt(d);}
-float skinH_(vec3 p,float k){
-  if(k<0.5)return vn_(p*0.7)*0.55+vn_(p*2.6)*0.25;                                   // 湿った皮膚
-  if(k<1.5)return smoothstep(0.0,0.55,vor_(p*1.1))*0.9+vn_(p*4.0)*0.1;               // 鱗
-  if(k<2.5)return vn_(vec3(p.x*4.0,p.y*0.7,p.z*4.0))*0.65+vn_(p*9.0)*0.35;           // 毛並み
-  if(k<3.5)return 0.75-0.75*(1.0-smoothstep(0.0,0.09,abs(fract(p.y*0.16)-0.5)))+vn_(p*1.5)*0.25; // 甲板の節
-  if(k<4.5)return vn_(vec3(p.x*1.6,p.y*0.18,p.z*1.6))*0.8+vn_(p*3.0)*0.2;            // 樹皮
-  return vn_(p*1.2)*0.3;                                                              // 卵殻
+float skinH_(vec3 p,float k){float h=0.0;
+  if(k<0.5)h=vn_(p*0.7)*0.55+vn_(p*2.6)*0.25;                                   // 湿った皮膚
+  else if(k<1.5)h=smoothstep(0.0,0.55,vor_(p*1.1))*0.9+vn_(p*4.0)*0.1;               // 鱗
+  else if(k<2.5)h=vn_(vec3(p.x*4.0,p.y*0.7,p.z*4.0))*0.65+vn_(p*9.0)*0.35;           // 毛並み
+  else if(k<3.5)h=0.75-0.75*(1.0-smoothstep(0.0,0.09,abs(fract(p.y*0.16)-0.5)))+vn_(p*1.5)*0.25; // 甲板の節
+  else if(k<4.5)h=vn_(vec3(p.x*1.6,p.y*0.18,p.z*1.6))*0.8+vn_(p*3.0)*0.2;            // 樹皮
+  else h=vn_(p*1.2)*0.3;                                                              // 卵殻
+  return h;
 }`;
 function creatureMaterial(opts){
   opts=opts||{};
@@ -62,10 +63,10 @@ function creatureMaterial(opts){
   // onBeforeCompile の関数ソースが同一だと three.js がプログラムを共有してしまうため、チューブ用と区別する
   m.customProgramCacheKey=()=>'gp-skin-'+(opts.tube?'tube':'solid');
   m.onBeforeCompile=sh=>{
-    let vs=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aS;varying vec4 vS;varying vec3 vLP;varying vec3 vWN;'+(opts.tube?'\nattribute vec4 aR;':''));
+    let vs=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec4 aS;attribute vec4 aP;varying vec4 vS;varying vec4 vP;varying vec3 vLP;varying vec3 vWN;'+(opts.tube?'\nattribute vec4 aR;':''));
     if(opts.tube)vs=vs.replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\nobjectNormal.x/=max(aR.z,1e-3);objectNormal.z/=max(aR.w,1e-3);objectNormal=normalize(objectNormal);');
     vs=vs.replace('#include <begin_vertex>','#include <begin_vertex>\n'+(opts.tube?'float rad_=mix(aR.x,aR.y,clamp(position.y,0.0,1.0));transformed.x*=rad_*aR.z;transformed.z*=rad_*aR.w;\n':'')+
-      'vS=aS;\n#ifdef USE_INSTANCING\nvLP=vec3(transformed.x*length(instanceMatrix[0].xyz),transformed.y*length(instanceMatrix[1].xyz),transformed.z*length(instanceMatrix[2].xyz));\nvWN=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*objectNormal);\n#else\nvLP=transformed;vWN=normalize(mat3(modelMatrix)*objectNormal);\n#endif\n'+
+      'vS=aS;vP=aP;\n#ifdef USE_INSTANCING\nvLP=vec3(transformed.x*length(instanceMatrix[0].xyz),transformed.y*length(instanceMatrix[1].xyz),transformed.z*length(instanceMatrix[2].xyz));\nvWN=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*objectNormal);\n#else\nvLP=transformed;vWN=normalize(mat3(modelMatrix)*objectNormal);\n#endif\n'+
       (opts.tube?'':'')
     );
     sh.vertexShader=vs;
@@ -77,9 +78,23 @@ function creatureMaterial(opts){
         float mf_=k_<0.5?2.6:k_<1.5?3.0:k_<2.5?6.0:k_<3.5?1.2:k_<4.5?2.5:1.2;
         float aa_=clamp(1.6-length(fwidth(P_))*mf_*1.4,0.0,1.0);h_=mix(0.5,h_,aa_);
         float up_=vWN.y;
+        if(k_<4.5)diffuseColor.rgb=pow(diffuseColor.rgb,vec3(1.5));          // 毛・皮膚は光を吸う（白飛びを抑える）
         diffuseColor.rgb*=0.84+0.3*vn_(P_*0.22+7.0);                          // 色むら
         diffuseColor.rgb*=mix(0.78,1.08,h_);                                   // 溝の擬似AO
         if(k_<4.5)diffuseColor.rgb*=mix(1.16,0.84,smoothstep(-0.55,0.75,up_)); // カウンターシェーディング
+        // 体の模様（縞・ロゼット・まだら・斑点）。Pc_ は体の軸に沿って連続な座標なので、節の継ぎ目で模様が切れない
+        if(vP.y>0.01&&k_<3.5){
+          vec3 Pc_=vec3(P_.x,P_.y+vP.w,P_.z);float sd_=vP.z*37.0,m_=0.0;
+          if(vP.x<0.5){float w_=vn_(Pc_*0.45+sd_)*1.3+vn_(Pc_*1.3+sd_)*0.35;                       // 縞（体軸に直交、ゆらぎつき）
+            m_=smoothstep(0.52,0.7,abs(fract(Pc_.y*0.3+w_*0.5)-0.5)*2.0);}
+          else if(vP.x<1.5){float v_=vor_(Pc_*0.42+sd_);m_=smoothstep(0.2,0.27,v_)*(1.0-smoothstep(0.4,0.5,v_))*step(0.25,hsh_(floor(Pc_*0.42+sd_)));} // ロゼット（輪）
+          else if(vP.x<2.5){m_=smoothstep(0.48,0.62,vn_(Pc_*0.22+sd_)*0.65+vn_(Pc_*0.7+sd_)*0.35);} // まだら
+          else{m_=1.0-smoothstep(0.2,0.3,vor_(Pc_*0.5+sd_));}                                        // 斑点
+          m_*=mix(1.0,aa_,0.5)*smoothstep(-0.85,-0.2,up_);                                           // 腹側は模様が薄い
+          diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(0.2,0.165,0.14),m_*vP.y);}
+        // 腹は白っぽい（毛皮・鱗・皮膚に共通する隠蔽色。Thayer 1896）、背の正中は少し濃い
+        if(k_<3.5){float bl_=smoothstep(-0.25,-0.85,up_);diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*0.55+vec3(0.36,0.34,0.3),bl_*0.42);
+          diffuseColor.rgb*=1.0-0.14*smoothstep(0.8,0.98,up_);}
         if(k_>4.5)diffuseColor.rgb*=1.0-0.6*(1.0-smoothstep(0.12,0.2,vor_(P_*0.9+2.0)))*step(0.6,hsh_(floor(P_*0.9+2.0))); // 卵殻の斑点
         if(vS.y>0.01){float sp_=1.0-smoothstep(0.2,0.3,vor_(P_*0.55+3.1));
           diffuseColor.rgb=mix(diffuseColor.rgb,min(vec3(1.0),diffuseColor.rgb*1.6+0.12),sp_*vS.y*smoothstep(-0.1,0.5,up_));}`)
@@ -90,7 +105,7 @@ function creatureMaterial(opts){
         if(k_>4.5)roughnessFactor=0.42;`)
       .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
         {// 凹凸の高さは模様の大きさに比例（＝傾きが一定）。細かすぎる模様は aa_ で平らにする
-         float bs_=(k_<0.5?0.12:k_<1.5?0.3:k_<2.5?0.18:k_<3.5?0.25:k_<4.5?0.4:0.08)/(max(vS.z,0.01)*mf_)*aa_;
+         float bs_=(k_<0.5?0.12:k_<1.5?0.3:k_<2.5?0.3:k_<3.5?0.25:k_<4.5?0.4:0.08)/(max(vS.z,0.01)*mf_)*aa_;
          vec3 dpx_=dFdx(-vViewPosition),dpy_=dFdy(-vViewPosition);
          float dhx_=dFdx(h_)*bs_,dhy_=dFdy(h_)*bs_;
          vec3 r1_=cross(dpy_,normal),r2_=cross(normal,dpx_);float det_=dot(dpx_,r1_);
@@ -104,12 +119,14 @@ function creatureMaterial(opts){
 }
 
 // ---------- インスタンスプール ----------
+const NOPAT=[0,0,0,0];
 class Pool{
   constructor(scene,geo,mat,max,opts){
     opts=opts||{};
     this.max=max;this.n=0;
     if(opts.tube){this.aR=new THREE.InstancedBufferAttribute(new Float32Array(max*4),4);this.aR.setUsage(THREE.DynamicDrawUsage);geo.setAttribute('aR',this.aR);}
-    if(opts.skin){this.aS=new THREE.InstancedBufferAttribute(new Float32Array(max*4),4);this.aS.setUsage(THREE.DynamicDrawUsage);geo.setAttribute('aS',this.aS);this.cur=[0,0,0.3,0];}
+    if(opts.skin){this.aS=new THREE.InstancedBufferAttribute(new Float32Array(max*4),4);this.aS.setUsage(THREE.DynamicDrawUsage);geo.setAttribute('aS',this.aS);this.cur=[0,0,0.3,0];
+      this.aP=new THREE.InstancedBufferAttribute(new Float32Array(max*4),4);this.aP.setUsage(THREE.DynamicDrawUsage);geo.setAttribute('aP',this.aP);this.cur2=NOPAT;}
     this.mesh=new THREE.InstancedMesh(geo,mat,max);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.setColorAt(0,new THREE.Color(1,1,1));this.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
@@ -126,9 +143,10 @@ class Pool{
     a[o+8]=Z[0];a[o+9]=Z[1];a[o+10]=Z[2];a[o+11]=0;a[o+12]=P[0];a[o+13]=P[1];a[o+14]=P[2];a[o+15]=1;
     const ca=this.mesh.instanceColor.array;ca[i*3]=c[0];ca[i*3+1]=c[1];ca[i*3+2]=c[2];
     if(aR&&this.aR){const r=this.aR.array;r[i*4]=aR[0];r[i*4+1]=aR[1];r[i*4+2]=aR[2];r[i*4+3]=aR[3];}
-    if(this.aS){const r=this.aS.array,k=this.cur;r[i*4]=k[0];r[i*4+1]=k[1];r[i*4+2]=k[2];r[i*4+3]=k[3];}
+    if(this.aS){const r=this.aS.array,k=this.cur;r[i*4]=k[0];r[i*4+1]=k[1];r[i*4+2]=k[2];r[i*4+3]=k[3];
+      const q=this.aP.array,c2=this.cur2;q[i*4]=c2[0];q[i*4+1]=c2[1];q[i*4+2]=c2[2];q[i*4+3]=c2[3];}
   }
-  end(){this.mesh.count=this.n;this.mesh.instanceMatrix.needsUpdate=true;this.mesh.instanceColor.needsUpdate=true;if(this.aR)this.aR.needsUpdate=true;if(this.aS)this.aS.needsUpdate=true;}
+  end(){this.mesh.count=this.n;this.mesh.instanceMatrix.needsUpdate=true;this.mesh.instanceColor.needsUpdate=true;if(this.aR)this.aR.needsUpdate=true;if(this.aS){this.aS.needsUpdate=true;this.aP.needsUpdate=true;}}
 }
 
 // ---------- 生物描画（Rig → インスタンス） ----------
@@ -138,8 +156,8 @@ const v3={add:(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]],sub:(a,b)=>[a[0]-b[0],a[1]-
 function perpFrame(dir,up){let y=v3.norm(dir);let x=v3.cross(up,y);if(v3.len(x)<1e-5)x=v3.cross([1,0,0],y);if(v3.len(x)<1e-5)x=v3.cross([0,1,0],y);x=v3.norm(x);const z=v3.cross(x,y);return[x,y,z];}
 function strokeCol(col,kind){let[r,g,b]=col;
   if(kind==='wood'){r=r*0.4+0.34;g=g*0.35+0.22;b=b*0.3+0.1;}
-  else if(kind==='muscle'){r=Math.min(1,r*0.7+0.28);g=g*0.55;b=b*0.5;}
-  else if(kind==='belly'){r=Math.min(1,r*0.5+0.42);g=Math.min(1,g*0.5+0.4);b=Math.min(1,b*0.45+0.38);}
+  // 胴（kind==='muscle'）は皮膚・毛の色そのまま。以前は筋肉の赤みを足していたが、外から見えるのは皮膚
+  else if(kind==='belly'){r=Math.min(1,r*0.6+0.34);g=Math.min(1,g*0.6+0.32);b=Math.min(1,b*0.55+0.29);}
   return[r,g,b];}
 // sRGB→リニア（InstancedMeshの色はリニア空間で解釈されるため）
 const lin=c=>c.map(v=>Math.pow(clamp(v,0,1),2.2));
@@ -153,7 +171,9 @@ function organColor(o,col){const[r,g,b]=col,k=o.type;
     case'fin':return[Math.min(1,r+.15),Math.min(1,g+.15),Math.min(1,b+.2)];
     case'hoof':return[.14,.11,.09];
     case'ear':return[r*.75+.1,g*.6+.08,b*.55+.08];
-    case'muzzle':return[Math.min(1,r*.7+.28),g*.55,b*.5];
+    case'muzzle':return[r*.86+.06,g*.84+.06,b*.8+.06];   // 吻は体と同じ皮膚（少し淡い）
+    case'jaw':return[r*.8+.14,g*.78+.14,b*.74+.13];      // 下あごは腹側の淡い色
+    case'nose':return[r*.3+.05,g*.25+.04,b*.24+.04];     // 鼻先だけが濃い色の皮膚
     case'whisker':return[.9,.88,.84];
     case'hair':return[r*.55+.08,g*.5+.06,b*.45+.06];
     case'feather':return[Math.min(1,r*.85+.12),Math.min(1,g*.85+.12),Math.min(1,b*.9+.12)];
@@ -173,6 +193,17 @@ function skinKind(R){const g=R.g||[];
   if((g[0]||0)>.5&&(g[4]||0)<.55)return 1;    // 厚い外皮で神経が控えめ: 鱗（爬虫類的）
   if((g[16]||0)>.3)return 2;                  // 中〜大型の陸生: 毛皮
   return 0;}
+// 形質 → 体の模様 {type: 0縞 1ロゼット 2まだら 3斑点, str: 濃さ, seed}。無地は null
+//   有毒は警告色の帯（Poulton 1890 の警告色）、待ち伏せ・追跡型の捕食者は縞やロゼット（輪郭をぼかす分断色: Cott 1940）、
+//   鱗は帯かまだら、水棲はまだら、甲殻は薄いまだら。同じ遺伝子の個体は同じ模様になる
+function patternOf(R,sk){const g=R.g||[];if(R.mode==='plant'||sk===4||sk===5)return null;
+  let h=0;for(let i=0;i<g.length;i++)h+=g[i]*(i*7.13+1.7);const seed=h-Math.floor(h),s2=(h*7.31)%1;
+  if((g[11]||0)>.55)return{type:0,str:.9,seed};
+  if(sk===3)return{type:2,str:.3,seed};
+  if(sk===0)return (g[20]||0)>.55?{type:s2<.4?0:2,str:.4,seed}:{type:s2<.5?3:2,str:.45,seed};
+  if(sk===1)return{type:s2<.45?0:2,str:.55,seed};
+  if((g[22]||0)>.6)return{type:s2<.5?0:1,str:.75,seed};
+  return s2<.35?null:{type:s2<.7?3:2,str:.4,seed};}
 class CreatureLayer{
   constructor(scene,max){
     max=max||12000;
@@ -193,7 +224,8 @@ class CreatureLayer{
     this.blob=new Pool(scene,bg,bm,4000,{shadow:false,renderOrder:1});
     this.pools=[this.tube,this.ball,this.ellip,this.cone,this.eye,this.flat,this.jelly,this.blob];
   }
-  setSkin(k){this.tube.cur=k;this.ball.cur=k;this.ellip.cur=k;}
+  // k: 皮膚 [種類, 幼体斑紋, 模様の周波数, 濡れ]、p: 模様 [種類, 濃さ, 種, 軸方向の位置]（省略で無地）
+  setSkin(k,p){p=p||NOPAT;this.tube.cur=k;this.ball.cur=k;this.ellip.cur=k;this.tube.cur2=p;this.ball.cur2=p;this.ellip.cur2=p;}
   // 接地影: (x,y)=シミュ座標, z=地面高, r=半径
   addBlob(x,y,z,r){this.blob.push([r,0,0],[0,1,0],[0,0,r],[x,z+0.4,-y],[1,1,1]);}
   // 卵・種子・卵塊（o: 個体, P: シミュ座標, prog: 発生の進み 0..1）
@@ -248,26 +280,52 @@ class CreatureLayer{
     const br=(1.6+juv*2.2+(opts.pant||0)*3)/Math.sqrt(Math.max(0.3,R.scale||1));
     const breath=1+Math.sin(t*br*Math.PI*2*0.35+seed*6.28)*(0.025+(opts.pant?0.02:0));
     let ext=0;
+    const pat=opts.pattern!==undefined?opts.pattern:patternOf(R,sk);
+    // 体形の補正（描画だけ。物理の骨格は変えない）:
+    //   ・歩く動物の胴は、断面積を保ったまま幅:高さを最大1.3:1まで丸くする（甲殻・平たい水棲は除く）
+    //   ・脚は付け根が太く先が細い。胴を細くした分は、付け根の肩・腰の筋肉のふくらみでつなぐ
+    const shape=opts.shape!==false&&R.mode==='legged'&&sk!==3&&sk!==4;
+    const sect=n=>{if(!shape||!n.rw||!n.rh||n.rw<=n.rh*1.3)return[n.rw,n.rh,0];const A=n.rw*n.rh,w=Math.sqrt(A*1.3);return[w,A/w,n.rw-w];};
+    let bodyP=null,dW=0;
+    if(shape){const bs=R.renderStrokes.find(rs=>rs.group==='body'&&rs.ellipse);
+      if(bs){bodyP=bs.nodes.map(n=>pos(n.a));bs.nodes.forEach(n=>{dW=Math.max(dW,sect(n)[2]);});}}
     R.renderStrokes.forEach(rs=>{
       const col=tint(strokeCol(R.color,rs.kind));
-      const isBody=rs.group==='body'||rs.group==='belly';
+      const isBody=rs.group==='body'||rs.group==='belly',isLeg=rs.group==='leg';
       const rk=(isBody?breath:1)*(opts.puff?1.06:1)*csc;
-      this.setSkin([rs.kind==='wood'?4:(rs.group==='digit'&&sk===2?0:sk),isBody||rs.group==='leg'?juv*(opts.spots||0):0,freq,rs.kind==='leaf'?0.3:wet]);
-      const P=rs.nodes.map(n=>pos(n.a));
-      for(let k=0;k<rs.nodes.length;k++){
-        const n=rs.nodes[k],p=P[k],r=n.r*rk,r1=k<rs.nodes.length-1?rs.nodes[k+1].r*rk:r;
-        const ex=rs.ellipse&&n.rw?n.rw/n.r:1,ez=rs.ellipse&&n.rh?n.rh/n.r:1;
+      const skinA=[rs.kind==='wood'?4:(rs.group==='digit'&&sk===2?0:sk),isBody||isLeg?juv*(opts.spots||0):0,freq,rs.kind==='leaf'?0.3:wet];
+      const patOn=pat&&(rs.group==='body'||isLeg||rs.group==='tail')&&rs.kind!=='wood';
+      const P=rs.nodes.map(n=>pos(n.a)),nn=rs.nodes.length;
+      // 脚の肉づき: 付け根 ×1.7 → 先 ×0.85
+      const lr=k=>isLeg&&shape?1.7-0.85*(nn>1?k/(nn-1):0):1;
+      let arc=0;
+      for(let k=0;k<nn;k++){
+        const n=rs.nodes[k],p=P[k],r=n.r*rk*lr(k),r1=k<nn-1?rs.nodes[k+1].r*rk*lr(k+1):r;
+        const sc0=rs.ellipse?sect(n):null;
+        const ex=sc0&&sc0[0]?sc0[0]/n.r:1,ez=sc0&&sc0[1]?sc0[1]/n.r:1;
         const dx=p[0]-C0[0],dy=p[1]-C0[1];ext=Math.max(ext,Math.hypot(dx,dy)+r*0.6);
-        if(k<rs.nodes.length-1){
+        this.setSkin(skinA,patOn?[pat.type,pat.str*(isLeg?.8:1),pat.seed,arc*freq]:null);
+        if(k<nn-1){
           const q=P[k+1],d=v3.sub(q,p),L=v3.len(d);
           if(L>1e-6){const fr=perpFrame(d,upRef);
-            const ex2=rs.ellipse&&rs.nodes[k+1].rw?(n.rw+rs.nodes[k+1].rw)/(n.r+rs.nodes[k+1].r):ex;
-            const ez2=rs.ellipse&&rs.nodes[k+1].rh?(n.rh+rs.nodes[k+1].rh)/(n.r+rs.nodes[k+1].r):ez;
+            const s1=rs.ellipse?sect(rs.nodes[k+1]):null,n1=rs.nodes[k+1];
+            const ex2=s1&&s1[0]?(sc0[0]+s1[0])/(n.r+n1.r):ex;
+            const ez2=s1&&s1[1]?(sc0[1]+s1[1])/(n.r+n1.r):ez;
             this.tube.push(T3(fr[0]),T3(v3.mul(fr[1],L)),T3(fr[2]),T3(p),col,[r,r1,ex2,ez2]);}
         }
         const dir=k<P.length-1?v3.sub(P[k+1],p):k>0?v3.sub(p,P[k-1]):[1,0,0];
         const fr=perpFrame(dir,upRef);
         this.ball.push(T3(v3.mul(fr[0],r*ex)),T3(v3.mul(fr[1],r)),T3(v3.mul(fr[2],r*ez)),T3(p),col);
+        if(k<nn-1)arc+=v3.len(v3.sub(P[k+1],p));
+      }
+      // 肩・腰のふくらみ: 脚の付け根から胴の一番近い点へ向けた楕円体
+      if(isLeg&&shape&&bodyP&&nn>1){
+        const p=P[0];let best=null,bd=1e9;bodyP.forEach(q=>{const d=v3.len(v3.sub(q,p));if(d<bd){bd=d;best=q;}});
+        if(best&&bd>1e-3){const inw=v3.norm(v3.sub(best,p)),r=rs.nodes[0].r*rk*1.7;
+          const down=v3.norm(v3.sub(P[1],p)),side=v3.norm(v3.cross(inw,down));
+          const cpos=v3.add(p,v3.mul(inw,Math.min(bd*0.5,dW*0.5+r*0.3)));
+          this.setSkin(skinA,patOn?[pat.type,pat.str*.8,pat.seed,0]:null);
+          this.ellip.push(T3(v3.mul(inw,dW*0.6+r*1.25)),T3(v3.mul(down,r*1.9)),T3(v3.mul(side,r*1.6)),T3(cpos),col);}
       }
     });
     // 接地影
@@ -283,19 +341,21 @@ class CreatureLayer{
       let fr=o.a.t==='T'?Rig.frameAt(R,o.a):o.a.t==='P'?F(o.a.i):(R.plantFrame);
       const dirW=v3.norm([fr[0][0]*o.dirL[0]+fr[1][0]*o.dirL[1]+fr[2][0]*o.dirL[2],fr[0][1]*o.dirL[0]+fr[1][1]*o.dirL[1]+fr[2][1]*o.dirL[2],fr[0][2]*o.dirL[0]+fr[1][2]*o.dirL[1]+fr[2][2]*o.dirL[2]]);
       // 幼体の体型（ベビースキーマ）: 頭と目が大きく、鼻先は短く、角・牙・爪・棘は未発達
-      const JS={head:1+.5*juv,eye:1+.6*juv,ear:1+.25*juv,muzzle:1-.35*juv,tooth:1-.7*juv,claw:1-.6*juv,spike:1-.8*juv,hoof:1-.3*juv}[o.type]||1;
+      const JS={head:1+.5*juv,eye:1+.6*juv,ear:1+.25*juv,muzzle:1-.35*juv,jaw:1-.35*juv,nose:1-.2*juv,tooth:1-.7*juv,claw:1-.6*juv,spike:1-.8*juv,hoof:1-.3*juv}[o.type]||1;
       const B=perpFrame(dirW,upRef),s=Math.max(0.05,o.size)*JS*csc,col=tint(organColor(o,R.color));
       const put=(pool,sx,sy,sz,off)=>{const pp=off?v3.add(p,v3.mul(dirW,off)):p;pool.push(T3(v3.mul(B[0],sx)),T3(v3.mul(B[1],sy)),T3(v3.mul(B[2],sz)),T3(pp),col);};
       switch(o.type){
         case'eye':{const bz=blink;this.eye.push(T3(v3.mul(B[0],s)),T3(v3.mul(B[1],s)),T3(v3.mul(B[2],s*bz)),T3(p),bz<1?col:lin([.93,.91,.86]));
           if(bz<1)break;
           const iris=lin([Math.min(1,R.color[0]*.5+.12),Math.min(1,R.color[1]*.42+.08),Math.min(1,R.color[2]*.4+.08)]);
-          this.eye.push(T3(v3.mul(B[0],s*.62)),T3(v3.mul(B[1],s*.5)),T3(v3.mul(B[2],s*.62)),T3(v3.add(p,v3.mul(dirW,s*.62))),iris);
-          this.eye.push(T3(v3.mul(B[0],s*.3)),T3(v3.mul(B[1],s*.3)),T3(v3.mul(B[2],s*.3)),T3(v3.add(p,v3.mul(dirW,s*.82))),[0.005,0.004,0.005]);
+          this.eye.push(T3(v3.mul(B[0],s*.86)),T3(v3.mul(B[1],s*.7)),T3(v3.mul(B[2],s*.86)),T3(v3.add(p,v3.mul(dirW,s*.36))),iris);   // 白目はほとんど見えない（ヒト以外の動物は虹彩が眼のほぼ全体を占める）
+          this.eye.push(T3(v3.mul(B[0],s*.46)),T3(v3.mul(B[1],s*.3)),T3(v3.mul(B[2],s*.46)),T3(v3.add(p,v3.mul(dirW,s*.9))),[0.005,0.004,0.005]);
           // 角膜のハイライト（光源側の小さな白点）
-          this.eye.push(T3(v3.mul(B[0],s*.12)),T3(v3.mul(B[1],s*.12)),T3(v3.mul(B[2],s*.12)),T3(v3.add(v3.add(p,v3.mul(dirW,s*.86)),v3.mul(B[2],s*.32))),[3,3,3]);break;}
+          this.eye.push(T3(v3.mul(B[0],s*.1)),T3(v3.mul(B[1],s*.1)),T3(v3.mul(B[2],s*.1)),T3(v3.add(v3.add(p,v3.mul(dirW,s*1.1)),v3.mul(B[2],s*.3))),[3,3,3]);break;}
         case'head':put(this.ellip,s*.78,s*1.05,s*.72,s*.15);break;
-        case'muzzle':put(this.ellip,s*.55,s*1.0,s*.5,s*.5);break;
+        case'muzzle':put(this.ellip,s*.55,s*1.0,s*.42,s*.5);break;
+        case'jaw':put(this.ellip,s*.5,s*1.0,s*.2,s*.5);break;
+        case'nose':put(this.ellip,s*.75,s*.6,s*.6);break;
         case'core':case'fruit':case'tentacle':put(this.ellip,s,s,s);break;
         case'ear':put(this.flat,s*.45,s*.9,s*.12,s*.4);break;
         case'leaf':put(this.flat,s*.5,s*1.0,s*.06,s*.8);break;
@@ -303,7 +363,8 @@ class CreatureLayer{
         case'marking':put(this.flat,s*.75,s*.12,s*.6);break;
         case'stripe':put(this.flat,s*1.1,s*.08,s*.28);break;
         case'scale':put(this.flat,s*.45,s*.12,s*.45);break;
-        case'tooth':case'claw':put(this.cone,s*.35,s*1.2,s*.35);break;
+        case'tooth':put(this.cone,s*.3,s*1.1,s*.3);break;
+        case'claw':put(this.cone,s*.35,s*1.2,s*.35);break;
         case'spike':put(this.cone,s*.22,s*0.75,s*.22);break;
         case'hoof':put(this.cone,s*.6,s*.9,s*.6);break;
         case'whisker':put(this.cone,s*.05,s*2.2,s*.05);break;
@@ -339,5 +400,5 @@ function makeSoftSprite(){const c=document.createElement('canvas');c.width=c.hei
 let softTex=null;const soft=()=>softTex||(softTex=makeSoftSprite());
 function hash2(i,j,s){let h=(i*374761393+j*668265263+s*1442695041)|0;h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967295;}
 
-return{Pool,CreatureLayer,creatureMaterial,skinKind,tubeMaterial,cylGeo,getRenderer,getCanvas,T3,lin,soft,hash2,perpFrame,v3};
+return{Pool,CreatureLayer,creatureMaterial,skinKind,patternOf,tubeMaterial,cylGeo,getRenderer,getCanvas,T3,lin,soft,hash2,perpFrame,v3};
 })();

@@ -168,8 +168,19 @@ function buildModelMorpho(g){
   const woodiness=clamp(g[3]*0.7+g[16]*0.4-sessility*0.15);
   const elongation=clamp(1-g[16]*0.65);
   const microScale=clamp(0.5-g[16]*0.9-segN*0.02+0.35);
-  const limbPairsEst=Math.round(g[24]*5*(1-sessility)*(1-radiality*0.6));
+  // 脚の対の数は体制で決まる（遺伝子 g[24] は「脚があるか・多いか」の傾向だけを与える）
+  //   ・外骨格の小型動物（装甲があり小さい。節足動物型）: 3〜5対（昆虫3・クモ4・エビ/カニ5）
+  //   ・それ以外（内骨格。脊椎動物型）: 0対（魚・蛇型）か 2対（四肢動物）。四肢動物の肢が2対なのは
+  //     祖先の肉鰭類の胸びれ・腹びれに由来する共通の体制（Shubin, Tabin & Carroll 1997; Clack 2012）
+  const limbRaw=Math.round(g[24]*5*(1-sessility)*(1-radiality*0.6));
+  //   ・水から出ない内骨格の動物（魚型）: 脚は0対。代わりに胸びれ・腹びれが一対ずつ付く
+  const exoskeleton=g[2]>=0.5&&g[16]<=0.5&&limbRaw>=1&&(limbRaw>=3||g[2]>=0.7);
+  const finned=!exoskeleton&&aquaticOnly>0.55;
+  const limbPairsEst=exoskeleton?Math.max(3,Math.min(5,Math.max(limbRaw,Math.round(g[2]*5.5)))):(limbRaw>=1&&!finned?2:0);
   const uprightness=clamp(motor*0.55+neural*0.45-Math.min(1,limbPairsEst*0.22)-radiality*0.3);
+  // 首: 肢のある内骨格の動物は、肩より前が細く立ち上がり、その先に頭が付く（水棲ほど首は短い）
+  const hasNeck=!exoskeleton&&limbPairsEst>0&&radiality<0.5;
+  const neckRise=hasNeck?(3+g[16]*9)*(0.35+neural*0.75)*(1-aquaticOnly*0.8):0;
   const parasagittalBias=clamp(neural*0.5+motor*0.35-armor*0.3-radiality*0.4);
 
   let legCount=0,legPower=0;
@@ -194,22 +205,29 @@ function buildModelMorpho(g){
     out.organs.push({type:'core',p:[0,0,size*0.6],dir:[0,0,1],size:size*0.7,depth:0});
   }else if(sessility<=0.5){
     // 動物寄り体軸：明示的な点列
-    const nBody=Math.max(4,segN+2);
+    const nBody=Math.max(hasNeck?9:4,segN+2);   // 首を表すには点数が要る
     // 姿勢傾斜：直立傾向ほど尾側(股関節)を支点に頭側を持ち上げる
     const standAngle=uprightness*1.0,csA=Math.cos(standAngle),snA=Math.sin(standAngle),
           pivotX=-0.5*axisLen,pivotZ=size*0.9;
     for(let i=0;i<=nBody;i++){
-      const t=i/nBody,bulge=Math.pow(Math.sin(t*Math.PI),0.6+microScale*0.3);
+      const t=i/nBody;
+      // 胴の輪郭。四肢動物は卵形ではなく、肩の後ろで胸郭が最も深く、腹が切れ上がり、腰でまた少し張る
+      // （胸郭に心臓と肺、腰に後肢の筋肉が集まるため）。太さも体長に見合うよう抑える（大型ほどがっしり）
+      const chest=Math.exp(-Math.pow((t-0.62)/0.19,2)),hip=Math.exp(-Math.pow((t-0.2)/0.13,2));
+      const bulge=hasNeck?(0.5+0.5*chest+0.2*hip)*(0.62+g[16]*0.22):Math.pow(Math.sin(t*Math.PI),0.6+microScale*0.3);
       let rw=size*(0.35+bulge*0.85)*(0.55+elongation*0.55),rh=rw;
+      if(hasNeck)rh*=1+0.18*chest;                                      // 胸は幅より深さがある
       if(g[32]<0.5){const f=g[32]*2;rw*=(1+f*0.55);rh*=(1-f*0.4);}
       else{const f=(g[32]-0.5)*2;rw*=(1.55-f*0.55);rh*=(0.6+f*0.55);}
+      if(finned){rw*=0.6;rh*=1.25;}                                     // 魚型は左右に平たい（側扁）。体をくねらせて泳ぐための形
       const neckT=clamp((t-0.78)/0.22),pelvisT=clamp((0.18-t)/0.18);
-      const regionMul=(1-neckT*neckT*0.5)*(1-pelvisT*pelvisT*0.35);
+      const regionMul=(hasNeck?1-Math.min(1,neckT*1.6)*0.55:1-neckT*neckT*0.5)*(1-pelvisT*pelvisT*0.35);
       rw*=regionMul;rh*=regionMul;
       const bendPrimary=Math.sin(t*3.1+(g[1]-0.5)*4),bendSecondary=Math.sin(t*6.2+(g[1]-0.5)*4+Math.PI);
       const bend=(bendPrimary*(1-uprightness*0.6)+bendSecondary*uprightness*0.6)*size*0.5*g[1]*(1-radiality*0.7);
       const dx=(t-0.5)*axisLen-pivotX;
-      bodyPts.push({p:[pivotX+dx*csA,bend,pivotZ+dx*snA],r:(rw+rh)*0.5,rw,rh});
+      const nk=Math.pow(neckT,1.4);                                     // 首は前上方へ伸びる
+      bodyPts.push({p:[pivotX+dx*csA+nk*neckRise*0.35,bend*(1-neckT),pivotZ+dx*snA+nk*neckRise],r:(rw+rh)*0.5,rw,rh});
     }
     out.strokes.push({pts:bodyPts,fiber:Math.max(1,Math.round((g[1]*0.6+g[0]*0.4)*6+1)),depth:0,kind:'muscle',group:'body'});
     // countershading：腹側(肢側)に淡いストロークを並走
@@ -253,7 +271,10 @@ function buildModelMorpho(g){
       const frac=limbPairs>1?s/(limbPairs-1):0.5;
       const biased=frac+(posBias-0.5)*0.5*(1-Math.abs(frac-0.5)*2);
       // bodyPtsは末尾が頭側・先頭が尾側。frac=0(前列)は頭側へ→反転
-      const bi=Math.round((1-clamp(biased))*nBody),base=bodyPts[Math.max(0,Math.min(nBody,bi))];
+      // 付く位置（体軸上の割合。0=尾の先, 1=頭の先）: 四肢動物は肩(0.72)と腰(0.2)、節足動物は胸部(0.8〜0.3)に並ぶ。
+      // 以前は前脚が頭の先・後脚が尾の先に付いていた
+      const tAtt=exoskeleton?0.8-clamp(biased)*0.5:0.72-clamp(biased)*0.52;
+      const bi=Math.round(tAtt*nBody),base=bodyPts[Math.max(0,Math.min(nBody,bi))];
       const frontness=1-frac;
       const manip=clamp(uprightness*frontness*frontness);
       const legRoleTag=manip>0.45?'manipulator':(frac<0.5?'front':'back');
@@ -318,26 +339,17 @@ function buildModelMorpho(g){
 
   /* ---- 頭部・目・顎・体表・尾（動物寄り体軸がある場合） ---- */
   if(bodyPts.length){
-    const headP=bodyPts[bodyPts.length-1].p,tailP=bodyPts[0].p;
+    const neckEnd=bodyPts[bodyPts.length-1],tailP=bodyPts[0].p;
+    // 頭は首の先に付く。肢のある内骨格の動物では、胴の太さに見合う大きさにする（以前は胴の半分以下で、胴に埋もれていた）
+    const headK=hasNeck?1.25:1;
+    const headP=hasNeck?[neckEnd.p[0]+size*0.25,neckEnd.p[1],neckEnd.p[2]+size*0.1]:neckEnd.p;
+    const headOrg0=out.organs.length,headStroke0=out.strokes.length;
     out.organs.push({type:'head',p:headP.slice(),dir:[1,0,0],size:size*0.46,depth:0});
-    const eN=neural>0.9?2:(neural>0.4?1:0);
+    // 左右相称の動物の眼は左右一対（以前は神経系が最大級のときだけ2つで、ふつうは単眼だった）
+    const eN=neural>0.4?(radiality<0.5?2:1):0;
     for(let e=0;e<eN;e++){const yy=eN===1?0:(e?1:-1);
       out.organs.push({type:'eye',p:[headP[0]+size*0.32,headP[1]+yy*size*0.28,headP[2]+size*0.22],
-        dir:[1,0,0],size:size*0.145*cellSizeMul('sensor'),depth:0});}
-    // 異歯性
-    if(jaw>0.35){
-      const jn=2+Math.floor(jaw*4);
-      for(let k=0;k<jn;k++){
-        const ay=(k/(jn-1)-0.5),rowPos=jn>1?k/(jn-1):0.5,centerness=1-Math.abs(rowPos-0.5)*2;
-        const toothSize=(0.35+centerness*0.35)*(0.6+jaw*0.6);
-        S.P={maxDepth:1,branchAlong:false,branchProb:1,branchCount:1,branchAngle:0.5,branchRatio:0.7,
-          lenRatio:0.6,taper:0.4,minR:size*0.06,fiber:1,wiggle:0.05,photo:0,gravity:0,apical:false,
-          apicalR:0.8,apicalLen:0.7,phyllo:1.2,strokeKind:'limb',tips:[{type:'tooth',prob:Math.min(1,jaw),size:toothSize}]};
-        const b0=out.strokes.length;
-        growBranch(S,[headP[0]+size*0.5,headP[1]+ay*size*0.5,headP[2]],[1,ay*0.6,-0.1],size*0.14,L*0.6,1,out,null,'limb',mg);
-        tagStrokes(out,b0,'tooth');
-      }
-    }
+        dir:[1,yy*0.55,0.1],size:size*(hasNeck?0.105:0.145)*cellSizeMul('sensor'),depth:0});}   // 眼は頭の側面寄りで、やや外を向く
     const flightBias=clamp((motor-0.5)*2-(g[16]-0.3)*3);
     // 耳（鳥類は外耳なし）
     const earBias=clamp(neural*0.6+g[7]*0.4-aquaticOnly*0.5-radiality*0.4-flightBias*1.3);
@@ -346,8 +358,23 @@ function buildModelMorpho(g){
       dir:[-0.3,sd*0.8,0.6],size:size*(0.18+earBias*0.22),depth:0}));
     // 吻部
     const muzzleBias=clamp(jaw*0.5+g[9]*0.2-uprightness*0.5);
-    if(muzzleBias>0.2)out.organs.push({type:'muzzle',p:[headP[0]+size*0.35,headP[1],headP[2]+size*0.1],
-      dir:[1,0,-0.15],size:size*(0.22+muzzleBias*0.35),depth:0});
+    // 口: 上あご（吻）・下あご・鼻先・歯列。歯は上あごの縁に並ぶ小さな円錐で、前方の一対（犬歯）は顎の力が強いほど長い。
+    // 以前は歯を「枝」として生やしていたため、口から指の束が出ているように見えた
+    if(muzzleBias>0.2||jaw>0.35||hasNeck){     // 首のある動物（四肢動物）には必ず吻と下あごがある
+      const ms=size*(0.22+Math.max(muzzleBias,0.2)*0.35),mx=headP[0]+size*0.35,mz=headP[2]+size*0.1;
+      out.organs.push({type:'muzzle',p:[mx,headP[1],mz],dir:[1,0,-0.15],size:ms,depth:0});
+      out.organs.push({type:'nose',p:[mx+ms*1.42,headP[1],mz-ms*0.12],dir:[1,0,-0.15],size:ms*0.3,depth:0});
+      if(jaw<=0.35&&hasNeck)out.organs.push({type:'jaw',p:[mx-ms*0.1,headP[1],mz-ms*0.3],dir:[1,0,-0.17],size:ms*0.85,depth:0});   // 閉じた口
+      if(jaw>0.35){
+        const gape=0.2+jaw*0.2;                                           // 口の開き
+        out.organs.push({type:'jaw',p:[mx-ms*0.1,headP[1],mz-ms*0.38],dir:[1,0,-gape],size:ms*0.88,depth:0});
+        const tn=2+Math.floor(jaw*3),fang=clamp((jaw-0.5)*2);
+        for(let k=0;k<tn;k++){const u=tn>1?k/(tn-1):1;                    // u: 0=奥 1=前
+          const tx=mx+ms*(0.45+u*0.85),ty=ms*0.42*Math.sqrt(Math.max(0.05,1-Math.pow(0.15+u*0.8,2))),tz=mz-ms*(0.36+u*0.1);
+          const ts=ms*(0.16+(k===tn-1?fang*0.22:0))*(0.7+jaw*0.4);
+          [-1,1].forEach(sd=>out.organs.push({type:'tooth',p:[tx,headP[1]+sd*ty,tz],dir:[0.12,sd*0.1,-1],size:ts,depth:0}));}
+      }
+    }
     // 髭（鳥類には生えない）
     const whiskerBias=clamp(neural*0.5+(cellCounts.sensor||0)*3-uprightness*0.3-flightBias*0.7);
     if(whiskerBias>0.45){
@@ -356,6 +383,13 @@ function buildModelMorpho(g){
         [-1,1].forEach(sd=>out.organs.push({type:'whisker',
           p:[headP[0]+size*0.3,headP[1]+sd*size*0.22,headP[2]+rowT*size*0.15],
           dir:[1,sd*0.55,rowT*0.3],size:size*(0.11+whiskerBias*0.08),depth:0}));}
+    }
+    // 頭まわり（頭・眼・耳・吻・髭・歯）を頭の中心から headK 倍に広げる
+    for(let k=headOrg0;k<out.organs.length;k++)out.organs[k].onHead=true;   // 頭に付く器官（体表への吸着の対象外）
+    if(headK!==1){
+      for(let k=headOrg0;k<out.organs.length;k++){const o=out.organs[k],hk=o.type==='eye'?1.08:o.type==='ear'?0.85:headK;   // 眼は眼窩に半分沈め、耳は根元を頭の表面に置く
+        o.p=[headP[0]+(o.p[0]-headP[0])*hk,headP[1]+(o.p[1]-headP[1])*hk,headP[2]+(o.p[2]-headP[2])*hk];if(o.type!=='eye')o.size*=headK;}
+      for(let k=headStroke0;k<out.strokes.length;k++)out.strokes[k].pts.forEach(q=>{q.p=[headP[0]+(q.p[0]-headP[0])*headK,headP[1]+(q.p[1]-headP[1])*headK,headP[2]+(q.p[2]-headP[2])*headK];});   // 歯は位置だけ動かし、太さは変えない
     }
     // 体表：毛・羽・鱗（体軸接線に沿って尾側へ寝そべる）
     const scaleW=clamp((g[0]*0.6+toxin*0.25-neural*0.3)*(1-flightBias*0.6));
@@ -429,12 +463,17 @@ function buildModelMorpho(g){
     S.P={maxDepth:1,branchAlong:false,branchProb:1,branchCount:1,branchAngle:0.15,branchRatio:0.78,
       lenRatio:0.62,taper:0.3,minR:size*0.07,fiber:Math.max(1,Math.round(1+g[1]*3)),wiggle:0.1,photo:0,
       gravity:0.3,apical:false,apicalR:0.8,apicalLen:0.7,phyllo:0.9,strokeKind:'limb',
-      tips:[aquaticOnly>0.5?{type:'fin',prob:1,size:1.6+aquaticOnly*0.8}:spikeTip]};
-    {const b0=out.strokes.length;growBranch(S,tailP.slice(),[-1,0,0],size*0.3,L*(0.8+g[23]*1.2),1,out,null,'tail',mg);tagStrokes(out,b0,'tail');}
-    if(aquaticOnly>0.55){
+      tips:[aquaticOnly>0.5?{type:'fin',prob:1,size:exoskeleton?0.7:1.6+aquaticOnly*0.8}:spikeTip]};   // 外骨格の動物の尾は小さな尾扇
+    {const b0=out.strokes.length;growBranch(S,tailP.slice(),[-1,0,0],size*(hasNeck?0.2:0.3),L*(0.8+g[23]*1.2),1,out,null,'tail',mg);tagStrokes(out,b0,'tail');}
+    if(aquaticOnly>0.55&&!exoskeleton){   // 背びれ・対びれは魚型だけ（カニやエビにはない）
       const mid=bodyPts[Math.floor(bodyPts.length/2)];
       S.P.tips=[{type:'fin',prob:1,size:2.2+aquaticOnly*0.6}];
       {const b0=out.strokes.length;growBranch(S,[mid.p[0],mid.p[1],mid.p[2]+mid.r],[0,0,1],size*0.16,L*(0.6+aquaticOnly*0.5),1,out,null,'fin',mg);tagStrokes(out,b0,'fin');}
+      // 対になったひれ（胸びれ・腹びれ）。四肢動物の前脚・後脚に当たる
+      if(finned)[0.72,0.38].forEach((t,fi)=>{const bp=bodyPts[Math.round(t*(bodyPts.length-1))];
+        S.P.tips=[{type:'fin',prob:1,size:(fi?0.7:1.0)+aquaticOnly*0.3}];
+        [-1,1].forEach(sd=>{const b0=out.strokes.length;
+          growBranch(S,[bp.p[0],bp.p[1]+sd*bp.r*0.7,bp.p[2]-bp.r*0.4],[-0.45,sd*0.7,-0.55],size*0.1,L*(0.35+aquaticOnly*0.25),1,out,null,'fin',mg);tagStrokes(out,b0,'fin');});});
     }
   }
 
@@ -446,7 +485,7 @@ function buildModelMorpho(g){
     // 背棘
     if(g[2]>0.5){const n=2+Math.floor(g[2]*7);for(let k=0;k<n;k++){const pt=at(n>1?k/(n-1):0.5);
       out.organs.push({type:'spike',p:[pt.p[0],pt.p[1],pt.p[2]+pt.r*0.9],dir:[0,0,1],
-        size:pt.r*(0.5+g[2]*0.9)*cellSizeMul('armor'),depth:0});}}
+        size:pt.r*(0.5+g[2]*0.9)*(hasNeck?0.4:1)*cellSizeMul('armor'),depth:0});}}   // 内骨格の動物の背の突起は低い
     // 背側甲板（低い瘤列）
     if(g[0]>0.6){const n=Math.max(5,segN*2);for(let k=0;k<n;k++){const pt=at(n>1?k/(n-1):0.5);
       out.organs.push({type:'core',p:[pt.p[0],pt.p[1],pt.p[2]+pt.r*0.62],dir:[0,0,1],
@@ -461,7 +500,7 @@ function buildModelMorpho(g){
         p:[h.p[0]+size*0.3+k*size*0.18,h.p[1]+sd*size*0.2,h.p[2]+h.r+k*size*0.12],
         dir:[1,sd*0.2,0.4],size:size*0.12,depth:0});});}
     // 側ひれ（水棲のみ：陸生動物には生やさない）
-    if(g[3]>0.55&&aquaticOnly>0.35){const n=2+Math.floor(g[3]*4);for(let k=0;k<n;k++){const pt=at(0.2+0.6*(n>1?k/(n-1):0.5));
+    if(g[3]>0.55&&aquaticOnly>0.35&&!exoskeleton&&!finned&&!hasNeck){const n=2+Math.floor(g[3]*4);for(let k=0;k<n;k++){const pt=at(0.2+0.6*(n>1?k/(n-1):0.5));
       [-1,1].forEach(sd=>out.organs.push({type:'fin',p:[pt.p[0],pt.p[1]+sd*pt.r,pt.p[2]],
         dir:[0,sd,0.2],size:pt.r*(0.8+g[3]),depth:0}));}}
     // 多眼リング（放射相称のみ）
@@ -482,6 +521,7 @@ function buildModelMorpho(g){
     const pts=[];out.strokes.forEach(s=>s.pts.forEach(p=>pts.push(p)));
     if(!pts.length)return;
     out.organs.forEach(o=>{
+      if(o.onHead)return;                 // 頭の器官は頭に対して置いてある。細い首へ引き寄せると頭の中に埋もれる
       let best=Infinity,bp=null;
       for(let i=0;i<pts.length;i++){const p=pts[i];
         const dd=Math.hypot(o.p[0]-p.p[0],o.p[1]-p.p[1],o.p[2]-p.p[2]);if(dd<best){best=dd;bp=p;}}
