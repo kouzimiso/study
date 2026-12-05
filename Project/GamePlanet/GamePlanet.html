@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>原初の地球</title>
+<title>原初の惑星</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 body{background:#000;overflow:hidden;height:100vh;font-family:'Courier New',monospace;color:#c8a97e;user-select:none}
@@ -220,9 +220,12 @@ window.Genome = {
 </div>
 
 <!-- Start screen -->
-<div id="start" style="position:fixed;inset:0;z-index:60;background:rgba(2,4,8,.96);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;text-align:center;padding:24px">
-  <h1 style="font-size:24px;letter-spacing:.3em;color:#e8c49e">原初の地球</h1>
-  <p style="font-size:11px;color:#8899aa;letter-spacing:.1em;line-height:2">46億年前。生命のない星から始まる。<br>拠点を設置し、生命を芽吹かせよ。</p>
+<div id="start" style="position:fixed;inset:0;z-index:60;background:rgba(2,4,8,.96);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;overflow:auto">
+  <h1 style="font-size:24px;letter-spacing:.3em;color:#e8c49e">原初の惑星</h1>
+  <p style="font-size:11px;color:#8899aa;letter-spacing:.1em;line-height:2">46億年前。生命のない星から始まる。<br>星を選び、拠点を設置し、生命を芽吹かせよ。</p>
+  <div id="pl-list" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:620px"></div>
+  <div id="pl-custom" style="display:none;grid-template-columns:auto 150px 52px;gap:4px 10px;align-items:center;font-size:10px;color:#8899aa;text-align:left"></div>
+  <div id="pl-info" style="font-size:10px;color:#8899aa;letter-spacing:.05em;line-height:1.8;min-height:36px"></div>
   <button class="nsb" id="start-go" style="padding:16px 40px;font-size:14px;letter-spacing:.2em;border-color:rgba(200,169,126,.6);color:#e8c49e">▶ はじめる</button>
   <p style="font-size:8px;color:#445;letter-spacing:.08em">惑星を長押し(右クリック)で拠点を設置 / ⚡生命 で生命を撒く</p>
 </div>
@@ -296,6 +299,8 @@ window.Genome = {
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="Climate.js"></script>
+<script src="Terrain.js"></script>
 <script src="CreatureRig.js"></script>
 <script src="CreatureEngine.js"></script>
 <script src="Evolution.js"></script>
@@ -335,7 +340,7 @@ function init(){
 }
 
 // 地形サンプリング（HMの双一次補間＋微地形）
-function seaLevel(){const aN=Math.max(0,Math.min(1,simY/4.6e9)),cool=1-aN;return -.1+Math.max(0,cool-.15)*.2;}
+function seaLevel(){return 0;}   // HM は海面を0とした高さ（海面は genTerrain が水の量から決める）
 // HMのCatmull-Rom双三次補間（タイル境界で段差・折れ目を作らない）
 function hmAt(u,v){const fu=((u%1)+1)%1*N-0.5,fv=Math.max(0,Math.min(N-1.001,v*N-0.5));
   const i0=Math.floor(fu),j0=Math.floor(fv),tx=fu-i0,ty=fv-j0;
@@ -385,7 +390,7 @@ function buildTerrain(){
     const k=j*W+i,x=-HALF+i/GN*2*HALF,y=-HALF+j/GN*2*HALF,z=grid[k];
     pos[k*3]=x;pos[k*3+1]=z;pos[k*3+2]=-y;
     const uv=toUV(x,y),idx=tileIdx(uv.u,uv.v);
-    let[r,g,b]=terrainRGB(HM[idx],WM[idx],VM[idx],MB[idx],FG[idx],aN);
+    let[r,g,b]=terrainRGB(HM[idx],WM[idx],VM[idx],MB[idx],FG[idx],aN,ICE[idx]);
     // 斜面は岩肌、細かな色むら
     const zx=(grid[j*W+Math.min(GN,i+1)]-grid[j*W+Math.max(0,i-1)]),zy=(grid[Math.min(GN,j+1)*W+i]-grid[Math.max(0,j-1)*W+i]);
     const slope=Math.min(1,Math.hypot(zx,zy)/(4*TS/GN*6));
@@ -437,7 +442,7 @@ function buildTerrain(){
 function skyColors(){
   // 冥王代: 赤褐 / 太古代: メタンの橙もや / 大酸化以降: 青
   const aN=Math.max(0,Math.min(1,simY/4.6e9));
-  const hot=clamp01((aN-0.75)*4),haze=clamp01(globalCH4*1.4)*(1-clamp01(O2*4)),blue=clamp01(O2*3);
+  const hot=clamp01((Climate.S.T-150)/600),haze=clamp01(globalCH4*1.4)*(1-clamp01(O2*4)),blue=clamp01(O2*3);
   const mix=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
   let c=[0.55,0.62,0.72];c=mix(c,[0.78,0.55,0.32],haze);c=mix(c,[0.42,0.62,0.9],blue);c=mix(c,[0.32,0.12,0.07],hot);
   return c;
@@ -478,7 +483,7 @@ function rigFor(o){
 }
 // 足元の地面の色（隠れる個体の保護色に使う）
 function groundRGB(x,y){const uv=toUV(x,y),idx=tileIdx(uv.u,uv.v);const aN=Math.max(0,Math.min(1,simY/4.6e9));
-  return terrainRGB(HM[idx],WM[idx],VM[idx],MB[idx],FG[idx],aN);}
+  return terrainRGB(HM[idx],WM[idx],VM[idx],MB[idx],FG[idx],aN,ICE[idx]);}
 
 function stepAndDraw(col,dt,focusOrg,selOrg_){
   if(!camera._placed)camera.position.set(0,600,600);
@@ -742,7 +747,7 @@ function phen(g){
 
 function reset(u,v){
   const ti=Math.floor(u*N)%N,tj=Math.floor(v*N)%N,idx=tj*N+ti;
-  const light=Math.max(0,(1-simY/4.6e9-.28)*1.5);
+  const light=Climate.light();
   env={idx,mb:MB[idx],fg:FG[idx],nu:NM[idx],h2s:H2SM[idx],ch4:CH4M[idx],co2:CO2M[idx],light:Math.min(1,light),water:WM[idx]>0.5,
     vents:[],seed:Math.floor(u*9973+v*7919)};
   // 噴出孔の位置（H2Sが高い地点ほど多い）
@@ -1222,6 +1227,8 @@ return{render,project,scaleAt};
 
 </script>
 <script>
+// 乱数・ノイズ・地形生成は Terrain.js（TerrainGen）にある。ここでは従来の名前で使えるようにするだけ
+const {rng,n2d,fbm,wrapD,seamless}=TerrainGen;
 // ================================================================
 // 原初の地球 v16 — 化学合成/多細胞化/ログ/イベント + 3D太陽系/地域/クリーチャー
 // ================================================================
@@ -1310,7 +1317,7 @@ function formatClock(effS) {
   const abs = Math.abs(simY);
   let y;
   if (simY >= 0) {
-    y = '地球紀元 ' + grp(simY) + '年前';
+    y = (PLANET.id==='earth'?'地球紀元 ':PLANET.name+' ') + grp(simY) + '年前';
   } else {
     // 未来: simY<0 → AD表示。simY=-1 が AD1年（現代=0年起点）
     const ad = futureY + clkF;
@@ -1347,7 +1354,8 @@ let lastT = performance.now();
 let O2        = 0.0;   // 大気酸素分圧 0..1（酸素革命で上昇）
 let globalCO2 = 0.95;  // CO2分圧 0..1（光合成で減少）
 let globalCH4 = 0.55;  // CH4分圧 0..1（酸素革命で酸化・減少）
-let photoBiomass = 0;  // 直近の光合成バイオマス（O2生成の駆動力）
+let photoBiomass = 0;  // このフレームの光合成量の合計（O2生成の駆動力）
+let photoProd = 0;     // 光合成の生産力（ならした値）
 let peakCluster  = 0;  // これまでの最大クラスターサイズ
 
 // ---- View state ----
@@ -1388,45 +1396,47 @@ const CO2M=new Float32Array(N*N); // 二酸化炭素
 const PM  =new Float32Array(N*N); // リン（風化・骨格）
 const SM  =new Float32Array(N*N); // 硫黄
 const DEP =new Float32Array(N*N); // 水深 0..1
+const ICE =new Float32Array(N*N); // 氷（氷床・海氷） 0..1
+const NMSRC=new Float32Array(N*N); // 栄養の供給源（噴出孔・海岸）。NM はここへ向かってゆっくり回復する
+let nmFresh=true;                  // 惑星を作り直した直後だけ NM を供給源の値で満たす
+// ---- 惑星（Climate.PLANETS のどれか、またはカスタム）と、地形から測った全球の値 ----
+let PLANET=Climate.PLANETS[0];
+let OCEAN_VOL=0;                 // 水の総量（高さ×面積）。現在の地形で海が PLANET.ocean を占める量
+let oceanFrac=0,landFrac=.3,landBio=0,landIce=0;   // 海・陸の面積の割合、陸の生物量、陸の氷の割合
 const SAL =new Float32Array(N*N); // 塩分 0..1
 
-// ---- Noise ----
-function rng(s){let h=(s^s>>>16)*0x45d9f3b|0;h=(h^h>>>16)*0x45d9f3b|0;return((h^h>>>16)>>>0)/0xffffffff;}
-function n2d(x,y,f,s){
-  const ix=Math.floor(x*f+s*17),iy=Math.floor(y*f+s*31);
-  const fx=x*f+s*17-ix,fy=y*f+s*31-iy,ux=fx*fx*(3-2*fx),uy=fy*fy*(3-2*fy);
-  const r=v=>{let h=(v*1234567+s*89101)&0x7fffffff;h=Math.imul(h^h>>>16,0x45d9f3b);h=Math.imul(h^h>>>16,0x45d9f3b);return((h^h>>>16)>>>0)/0xffffffff*2-1;};
-  return r(ix+iy*1031)*(1-ux)*(1-uy)+r(ix+1+iy*1031)*ux*(1-uy)+r(ix+(iy+1)*1031)*(1-ux)*uy+r(ix+1+(iy+1)*1031)*ux*uy;
-}
-function fbm(x,y,o,s){let v=0,a=.5,f=1;for(let i=0;i<o;i++){v+=n2d(x,y,f,s+i*7)*a;a*=.5;f*=2.1;}return v;}
-
-const NP=10; let plates=[];
-function initPlates(seed){plates=[];for(let p=0;p<NP;p++)plates.push({x:rng(seed*NP+p*3),y:rng(seed*NP+p*7+1),c:rng(seed*NP+p*11+2)>.4?1:0});}
-function plateAt(u,v){let m=1e9,b=0;for(let p=0;p<NP;p++){const dx=u-plates[p].x,dy=v-plates[p].y,d=dx*dx+dy*dy;if(d<m){m=d;b=p;}}return b;}
-
+// ---- 地形 ----
+// プレートの配置・海面を引く前の高さ・水の量の計算は Terrain.js。TG は今の惑星の地形（initWorld が作り直す）
+let TG=null;
 let terrainVersion=0;
+const tileW=j=>Math.cos((.5-(j+.5)/N)*Math.PI);       // 緯度による面積の重み（極のタイルは実際には小さい）
 function genTerrain(){
   terrainVersion++;
-  const aN=Math.max(0,Math.min(1,simY/4.6e9)),cool=1-aN,sL=-.1+Math.max(0,cool-.15)*.2;
-  for(let j=0;j<N;j++)for(let i=0;i<N;i++){
-    const u=i/N,v=j/N,idx=j*N+i,p=plateAt(u,v);
-    let h=(plates[p].c?.3:-.2)+fbm(u*2,v*2,5,p*13+7)*.7;
-    let mbd=1e9;
-    for(let q=0;q<NP;q++){if(q===p)continue;const dx=u-plates[q].x,dy=v-plates[q].y,bd=Math.sqrt(dx*dx+dy*dy);if(bd<mbd)mbd=bd;}
-    const bf=1-Math.min(1,Math.abs(Math.sqrt((u-plates[p].x)**2+(v-plates[p].y)**2)-mbd)/.15);
-    h+=bf*.4*aN;h=h*(.3+.7*cool)+fbm(u*3,v*3,3,999)*.1*aN+aN*.3;
-    HM[idx]=Math.max(-1,Math.min(1,h));
-    TM[idx]=(1500*aN+288*cool)-Math.abs(v-.5)*2*30*cool-Math.max(0,h)*40;
-    WM[idx]=h<sL&&TM[idx]<400?1:0;
-    VM[idx]=bf*(.3+.7*aN)*(TM[idx]>600?1:.2);
-    const isV=VM[idx]>.4&&WM[idx]>.5,isC=Math.abs(h-sL)<.12;
-    NM[idx]=Math.max(0,Math.min(1,(isV?.9:0)+(isC?.55:0)+fbm(u*5,v*5,3,88)*.2));
+  const aN=Math.max(0,Math.min(1,simY/4.6e9)),cool=1-aN,so=TG.seedOff,CS=Climate.S,RAWH=TG.RAWH,BFM=TG.BFM;
+  TG.raw(aN);
+  // 海面: 水の量は一定。地形の起伏が小さい昔は同じ水で広く覆われる。陸の氷床に水が取られると下がる
+  const sL=OCEAN_VOL<=0?-2:TG.levelFor(OCEAN_VOL*(1-.25*landIce));
+  let totA=0,seaA=0,landA=0,bioS=0,iceA=0;
+  for(let j=0;j<N;j++){const sinL=Math.sin((.5-(j+.5)/N)*Math.PI),s2=sinL*sinL,wt=tileW(j);
+   for(let i=0;i<N;i++){
+    const u=i/N,v=j/N,idx=j*N+i,bf=BFM[idx];
+    const h=Math.max(-1,Math.min(1,RAWH[idx]-sL));
+    HM[idx]=h;                                         // 海面を0とした高さ
+    TM[idx]=Climate.tempAt(s2,Math.max(0,h));          // 摂氏。全球平均 + 緯度 − 標高
+    WM[idx]=h<0&&TM[idx]<CS.Tboil?1:0;                 // 沸点より低ければ液体の水（凍っても氷の下は水）
+    ICE[idx]=Climate.iceAt(TM[idx]);
+    VM[idx]=bf*(.5+.5*aN)*(TM[idx]>600?1:.85);         // 火山活動（プレート境界。昔ほど活発）
+    totA+=wt;if(WM[idx]>.5)seaA+=wt;if(h>=0){landA+=wt;bioS+=Math.min(1,MB[idx]+FG[idx])*wt;iceA+=ICE[idx]*wt;}
+    const isV=VM[idx]>.4&&WM[idx]>.5,isC=Math.abs(h)<.12;
+    // 栄養は作り直さない（生物が食べた分が残る）。供給源だけ更新し、回復は simMicrobes が行う
+    NMSRC[idx]=Math.max(0,Math.min(1,(isV?.9:0)+(isC?.55:0)+seamless(u,x=>fbm(x*5,v*5,3,88+so))*.2));
+    if(nmFresh)NM[idx]=NMSRC[idx];
     OM[idx]=Math.max(0,OM[idx]*.998+(isV?.001:0));
     // ---- v14 化学マップ ----
     const vent = isV?1:0;
     const deep = WM[idx]>.5 ? Math.max(0,-HM[idx]) : 0;
     DEP[idx]=Math.min(1,deep*1.1);
-    SAL[idx]=WM[idx]>.5 ? Math.max(0,Math.min(1,.34+fbm(u*4,v*4,2,55)*.12-deep*.05)) : 0;
+    SAL[idx]=WM[idx]>.5 ? Math.max(0,Math.min(1,.34+seamless(u,x=>fbm(x*4,v*4,2,55+so))*.12-deep*.05)) : 0;
     // H2S: 熱水噴出孔で高濃度、深海底で中程度
     H2SM[idx]=Math.min(1, vent*(.55+.45*VM[idx]) + (WM[idx]>.5&&deep>.35?.18:0));
     // CH4: 噴出孔 + 大気メタン（還元的な太古代で高い）
@@ -1436,16 +1446,22 @@ function genTerrain(){
     // 硫黄: 火山起源、リン: 陸の風化が海岸へ
     SM[idx]=Math.min(1, vent*.7 + VM[idx]*.3);
     PM[idx]=Math.max(0,Math.min(1, (isC?.4:0) + (HM[idx]>.1&&HM[idx]<.5?.25:0) + PM[idx]*.5));
-  }
+  }}
+  nmFresh=false;
+  oceanFrac=seaA/totA;landFrac=landA/totA;landBio=landA>0?bioS/landA:0;landIce=iceA/totA;
 }
+// 惑星を作り直す（開始・リセット時）
+function initWorld(){Climate.reset(PLANET,simY);TG=TerrainGen.create({N,seed:PLANET.seed,ocean:PLANET.ocean});OCEAN_VOL=TG.VOL;nmFresh=true;genTerrain();climFlags.ocean=climFlags.snow=false;}
 
+const NM_RECOVER=.1;   // 栄養が供給源の値へ戻る速さ（1/秒）。約10秒で回復
 function simMicrobes(dt){
   const batch=Math.floor(N*N*.2);
   for(let k=0;k<batch;k++){
     const idx=Math.floor(Math.random()*N*N);
     const nu=NM[idx],w=WM[idx],or=OM[idx],vo=VM[idx],t=TM[idx];
     const mb=MB[idx],vr=VR[idx],fg=FG[idx];
-    const grow=(w>.3||nu>.2)&&t>-20&&t<400?(nu*.08+w*.06+(vo>.3&&w>.3?.12:0))*dt:0;
+    if(NM[idx]<NMSRC[idx])NM[idx]+=(NMSRC[idx]-NM[idx])*Math.min(1,dt*NM_RECOVER*5);   // 噴出孔・海岸からの供給（1回に全タイルの2割を処理するので5倍）
+    const grow=(w>.3||nu>.2)&&t>-15&&t<115?(nu*.08+w*.06+(vo>.3&&w>.3?.12:0))*dt:0;
     const die=(vr*.15+.005)*dt;
     const nb=(Math.floor(idx/N)*N+((idx%N)+1)%N);
     MB[idx]=Math.max(0,Math.min(1,mb+grow-die+(MB[nb]||0)*.012*dt));
@@ -1498,6 +1514,10 @@ function spawnOrg(u,v,pA,pB,ov){
   genMax=Math.max(genMax,o.gen);organisms.push(o);return o;
 }
 
+// 好適温と許容幅（摂氏）。耐熱 g[18] で高温へ、耐寒 g[19] で低温へ寄り、どちらも幅を広げる。
+// ふつうの遺伝子で 10〜30℃、耐熱と化学合成が最大で 120℃（知られている生命の上限は 122℃: Takai et al. 2008）
+function thermo(g){return{tP:-20+g[18]*g[18]*120+g[14]*g[14]*20-g[19]*g[19]*20,tW:26+g[18]*8+g[19]*18};}
+
 function simOrgs(dt){
   const cool=Math.max(0,Math.min(1,1-simY/4.6e9));
   // 単細胞〜群体（進化段階2まで）は個体数上限の6割までしか増えない（多細胞の系統が増える余地を残す。
@@ -1533,13 +1553,13 @@ function simOrgs(dt){
     const ti=Math.floor(o.u*N)%N,tj=Math.floor(o.v*N)%N,idx=tj*N+ti;
     const nu=NM[idx],w=WM[idx],vo=VM[idx],or2=OM[idx],mb=MB[idx],fg=FG[idx],vr=VR[idx];
     // ---- v18 発生・成長（卵/種子 → 幼体 → 成体） ----
-    {const tP=12+o.g[18]*o.g[18]*340+o.g[14]*o.g[14]*260,tW=22+o.g[18]*170+o.g[19]*130+o.g[14]*140,dT=(TM[idx]-tP)/tW;
+    {const th=thermo(o.g),dT=(TM[idx]-th.tP)/th.tW;
      if(!Life.develop(o,dt,tr,{water:w,nu,heat:1-Math.exp(-dT*dT*.85)})){o._cause=o.stage==='egg'?'卵の死':'幼体の死';rem.push(oi);return;}}
     if(o.stage==='egg'){o.act='hide';o.mvU=o.mvV=0;if(o.e<=0)rem.push(oi);return;}   // 卵/種子は動かず食べない
     const gm=o.dev;                                   // 成熟度（幼体は小さく弱い）
     const isV=vo>.3&&w>.5,tc=trophic(o.g);
     const h2s=H2SM[idx],ch4=CH4M[idx],co2=CO2M[idx];
-    const lightE=Math.max(0,(cool-.28))*1.5;         // 光の利用可能量（冷却後に上昇）
+    const lightE=Climate.light()*(1-ICE[idx]*.85);   // 光の利用可能量（恒星の明るさ。厚い水蒸気の大気と氷は光を遮る）
     // 化学合成 (H2S/CH4→ATP) — 冥王代の主力エネルギー源。触媒g[10]でCH4酸化 (×10相当に強化)
     const chemoE=tr.chem*(h2s*1.1 + ch4*o.g[10]*.6 + (isV?.25:0));
     // 光合成 (光+CO2→ATP)
@@ -1567,6 +1587,7 @@ function simOrgs(dt){
     if(tc!=='carnivore'&&tc!=='omnivore'){o.mvU=o.mvV=0;}
     eg*=(1+o.g[6]*.25);                               // g[6] 走化性精度 → 採餌効率
     eg*=(1-vr*.3);
+    {const th0=thermo(o.g),d0=(TM[idx]-th0.tP)/th0.tW;eg*=1-.6*(1-Math.exp(-d0*d0*.85));}   // 好適温から外れると酵素の働きが落ち、得られるエネルギーが減る
     // 密度依存: 同種が混み合うほど餌の取り分が減り、病気が広がる（種内競争＞種間競争 → 共存）
     Life.crowding(o,organisms,dt);eg*=Life.foodFactor(o);
     if(Math.random()<Life.diseaseRate(o)*dt){o._cause='病気（過密）';rem.push(oi);return;}
@@ -1577,9 +1598,7 @@ function simOrgs(dt){
     // 基礎代謝 + 神経維持ATP(g[5]) + size²ペナルティ + 攻撃コスト（体が小さいほど代謝量も小さい）
     o.e-=(0.004+tr.eRate*.012+sz*sz*.004+tr.aggro*.002+tr.neural*o.g[5]*.006)*(.5+.5*gm)*Life.metabolicFactor(o.g)*dt;   // 外温性（変温）は維持費が小さい
     // ---- v14 熱ストレス（指数関数・遺伝子で最適温度が変化。好熱菌は高温を"好む"） ----
-    const tPref = 12 + o.g[18]*o.g[18]*340 + o.g[14]*o.g[14]*260;   // 耐熱/化学合成で好適温↑ (最大~600°C)
-    const tWidth= 22 + o.g[18]*170 + o.g[19]*130 + o.g[14]*140;      // 許容幅
-    const dTn=(TM[idx]-tPref)/tWidth;
+    const th=thermo(o.g),dTn=(TM[idx]-th.tP)/th.tW;                  // 好適温からのずれ（thermo 参照）
     o.e-=(1-Math.exp(-dTn*dTn*0.85))*0.05*(1.8-.8*gm)*dt;            // 指数的に飽和する熱ストレス（幼体ほど弱い）
     o._eg=eg;                                                         // METABOLISMログ用
     if(o===selOrg&&(keys.ArrowLeft||keys.ArrowRight||keys.ArrowUp||keys.ArrowDown)){
@@ -1645,7 +1664,7 @@ function simOrgs(dt){
   if(organisms.some(o=>!o.alive)){organisms=organisms.filter(o=>{if(o.alive)return true;if(selOrg===o)selOrg=null;return false;});}
   if(organisms.length===0||Math.random()<.12)tryAbio();
   // 微生物（生態系の土台）が減りすぎたら、噴出孔や微生物マットから補充する（実際の微生物は桁違いに多い）
-  if(lowN<MAXO*.08&&organisms.length<MAXO-2&&Math.random()<.15){const c=colonies.length?colonies[Math.floor(Math.random()*colonies.length)]:findBest();
+  if(lowN<MAXO*.08&&oceanFrac>.01&&organisms.length<MAXO-2&&Math.random()<.15){const c=colonies.length?colonies[Math.floor(Math.random()*colonies.length)]:findBest();
     const m=spawnOrg(((c.u+(Math.random()-.5)*.1)+1)%1,Math.max(.01,Math.min(.99,c.v+(Math.random()-.5)*.1)),null,null,null);if(m&&c.orgs)c.orgs.push(m);}
   // 従属栄養の系統（動物の祖先）が消えかけたら、従属栄養の微生物を補充する（植物・藻類だけの世界にしない）
   {let het=0;organisms.forEach(q=>{if(q.alive&&trophic(q.g)!=='plant')het++;});
@@ -1659,7 +1678,8 @@ function simOrgs(dt){
 function tryAbio(){
   if(organisms.length>=MAXO*.9)return;
   const targets=colonies.length>0?colonies.map(c=>({u:c.u,v:c.v,r:.1})):[findBest()];
-  targets.forEach(t=>{if(!t)return;for(let k=0;k<8;k++){const u=((t.u+(Math.random()-.5)*t.r)+1)%1,v=Math.max(.01,Math.min(.99,t.v+(Math.random()-.5)*t.r));const i=Math.floor(u*N)%N,j=Math.floor(v*N)%N,idx=j*N+i;const isV=VM[idx]>.3&&WM[idx]>.5;const pr=MB[idx]>.1?(.12+MB[idx]*.15):isV?.10:WM[idx]>.5?.05:NM[idx]*.03;if(Math.random()<pr)spawnOrg(u,v,null,null,null);}});
+  targets.forEach(t=>{if(!t)return;for(let k=0;k<8;k++){const u=((t.u+(Math.random()-.5)*t.r)+1)%1,v=Math.max(.01,Math.min(.99,t.v+(Math.random()-.5)*t.r));const i=Math.floor(u*N)%N,j=Math.floor(v*N)%N,idx=j*N+i;if(WM[idx]<.5||TM[idx]>120)continue;   // 液体の水がなければ生命は生まれない
+    const isV=VM[idx]>.3&&WM[idx]>.5;const pr=MB[idx]>.1?(.12+MB[idx]*.15):isV?.10:WM[idx]>.5?.05:NM[idx]*.03;if(Math.random()<pr)spawnOrg(u,v,null,null,null);}});
 }
 function findBest(){let bs=-1,bu=.5,bv=.5;for(let k=0;k<200;k++){const i=Math.floor(Math.random()*N),j=Math.floor(Math.random()*N),idx=j*N+i;const sc=(VM[idx]>.3&&WM[idx]>.5?3:0)+NM[idx]+MB[idx]*.5+(WM[idx]>.5?.5:0);if(sc>bs){bs=sc;bu=i/N;bv=j/N;}}return{u:bu,v:bv,r:.12};}
 
@@ -1705,7 +1725,7 @@ function spawnLifeBatch(count){
     if(H2SM[idx]>.3&&WM[idx]>.5) sc+=5;                 // 熱水噴出孔（最適）
     if(WM[idx]>.5) sc+=1.5;
     sc+=NM[idx]+MB[idx]*.5;
-    if(TM[idx]<200) sc+=1.2; else if(TM[idx]<400) sc+=.5; // 温和は加点だが"必須ではない"
+    if(TM[idx]<45) sc+=1.2; else if(TM[idx]<90) sc+=.5; // 温和は加点だが"必須ではない"
     cand.push({i,j,idx,sc});
   }
   cand.sort((a,b)=>b.sc-a.sc);
@@ -1721,15 +1741,25 @@ function spawnLifeBatch(count){
 
 // ---- v14: 大気化学の地史更新（O2/CO2/CH4） ----
 function updateChemistry(dt,effSpd){
-  // 光合成バイオマスに応じて酸素が蓄積（酸素革命）。約24億年前から本格化
-  const eraFactor=simY<2.6e9?1:.15;
-  const o2gen=photoBiomass*0.004*eraFactor;
-  O2=Math.max(0,Math.min(1,O2+o2gen - O2*0.0002));
-  photoBiomass*=0.5; // 減衰
-  // CO2は光合成で固定され減少、CH4は酸素で酸化され減少
-  globalCO2=Math.max(0.05,0.95-O2*0.75);
+  // 酸素の収支（年数あたりで計算するので、再生速度によらない）
+  //   光合成でできた酸素は、まず火山ガスや海の鉄などの還元物質に使われる。
+  //   光合成の生産力が還元物質の供給（昔ほど多い）を上回って初めて大気にたまる → 大酸化イベント
+  //   （Catling & Claire 2005 の考え方）。上限は約27%（酸素が濃いほど山火事が植生を焼く: Lenton & Watson 2000）
+  const prod=dt>0?photoBiomass/(dt*MAXO):0;photoBiomass=0;      // 光合成の生産力（1個体あたり平均×個体の割合）
+  photoProd+=(prod-photoProd)*.05;
+  const o2x=1.6*photoProd-.11*Climate.S.outgas*Climate.S.outgas;                  // 生産 − 還元物質の消費
+  const o2eq=Math.max(.002*photoProd,o2x>0?.27*(1-Math.exp(-o2x/.2)):0);     // 増えるほど山火事で頭打ちになる
+  O2+=(o2eq-O2)*(1-Math.exp(-effSpd*dt/2e7));                   // 約2千万年かけてつり合いに近づく
+  // CH4は酸素で酸化され減少。CO2は火山の放出と岩石の風化の収支で決まる（Climate.js）
   globalCH4=Math.max(0.02,0.55*(1-O2*1.4));
+  Climate.step(effSpd*dt,simY,{landFrac,landBio,ch4:globalCH4});
+  globalCO2=Climate.co2Game();
+  // 気候の節目を知らせる
+  if(!climFlags.ocean&&oceanFrac>.05){climFlags.ocean=true;flash('🌊 海の誕生\n地表が冷え、雨が降り続いて海ができた');logEvent('CLIMATE',{event:'海の誕生',simY:Math.round(simY),T:Math.round(Climate.S.T)});}
+  else if(climFlags.ocean&&oceanFrac<.005&&OCEAN_VOL>0){climFlags.ocean=false;flash('♨ 海の蒸発\n暑すぎて海が干上がった');logEvent('CLIMATE',{event:'海の蒸発',simY:Math.round(simY),T:Math.round(Climate.S.T)});}
+  if(Climate.S.snowball!==climFlags.snow){climFlags.snow=Climate.S.snowball;flash(climFlags.snow?'❄ 全球凍結\n氷が赤道まで達した':'☀ 全球凍結の終わり\n火山のCO2がたまり、氷が解けた');logEvent('CLIMATE',{event:climFlags.snow?'全球凍結':'解氷',simY:Math.round(simY),CO2:Climate.co2Label()});}
 }
+const climFlags={ocean:false,snow:false};
 
 // ---- Colonies ----
 let colonies=[];
@@ -2006,9 +2036,9 @@ document.getElementById('scatter-back').addEventListener('click',()=>{document.g
 // uvToScreen / screenToUV / faceUV → Camera モジュールへ委譲済み（後段ラッパー参照）
 
 
-function terrainRGB(h,w,vo,mb,fg,aN){
+function terrainRGB(h,w,vo,mb,fg,aN,ice){
   const cool=1-aN;let rf,gf,bf;
-  if(vo>.5&&TM[0]>700){rf=1;gf=.3*vo;bf=0;}
+  if(vo>.5&&Climate.S.T>700){rf=1;gf=.3*vo;bf=0;}
   else if(w>.5){const dep=Math.max(0,-h)/1.2;rf=.04+dep*.02;gf=.12+dep*.08;bf=.35+dep*.3;}
   else if(h>.5){rf=.72;gf=.72;bf=.75;}
   else if(h>.1){rf=.44;gf=.34;bf=.24;}
@@ -2016,6 +2046,7 @@ function terrainRGB(h,w,vo,mb,fg,aN){
   else{rf=.28;gf=.20;bf=.14;}
   if(vo>.2){rf=rf*(1-vo*.5)+vo*.45;gf*=(1-vo*.4);bf*=(1-vo*.5);}
   if(mb>.2)gf=Math.min(1,gf+mb*.08);if(fg>.2)rf=Math.min(1,rf+fg*.05);
+  if(ice>0){const k=ice*.9;rf+=(.86-rf)*k;gf+=(.9-gf)*k;bf+=(.95-bf)*k;}   // 氷床・海氷
   return[rf,gf,bf];
 }
 
@@ -2143,7 +2174,7 @@ const Planet3D = (function(){
     const aN=Math.max(0,Math.min(1,simY/4.6e9));
     const img=terrainCtx.createImageData(TEX_W,TEX_H),d=img.data;
     const col=new Float32Array(N*N*3);
-    for(let i=0;i<N*N;i++){const c=terrainRGB(HM[i],WM[i],VM[i],MB[i],FG[i],aN);col[i*3]=c[0];col[i*3+1]=c[1];col[i*3+2]=c[2];}
+    for(let i=0;i<N*N;i++){const c=terrainRGB(HM[i],WM[i],VM[i],MB[i],FG[i],aN,ICE[i]);col[i*3]=c[0];col[i*3+1]=c[1];col[i*3+2]=c[2];}
     const smp=(arr,stride,u,v,k)=>{const fu=u*N-0.5,fv=Math.max(0,Math.min(N-1.001,v*N-0.5)),i0=Math.floor(fu),j0=Math.floor(fv),tx=fu-i0,ty=fv-j0;
       const I=q=>((q%N)+N)%N,J=q=>Math.max(0,Math.min(N-1,q));
       const a=arr[(J(j0)*N+I(i0))*stride+k],b=arr[(J(j0)*N+I(i0+1))*stride+k],c=arr[(J(j0+1)*N+I(i0))*stride+k],e=arr[(J(j0+1)*N+I(i0+1))*stride+k];
@@ -2168,11 +2199,11 @@ const Planet3D = (function(){
       const idx=tj*N+ti;
       const h=HM[idx],w2=WM[idx],vo=VM[idx],mb=MB[idx],fg=FG[idx];
       let rf,gf,bf;
-      if(layer===1){const tn=Math.max(0,Math.min(1,(TM[idx]-200)/1300));rf=tn;gf=tn>.5?1-tn:tn*.5;bf=1-tn;}
+      if(layer===1){const tn=Math.max(0,Math.min(1,(TM[idx]+30)/130));rf=tn;gf=tn>.5?1-tn:tn*.5;bf=1-tn;}
       else if(layer===2){rf=Math.min(1,VR[idx]*.5+mb*.2);gf=Math.min(1,mb*.5+fg*.4);bf=Math.min(1,OM[idx]*.3+NM[idx]*.2);}
       else if(layer===3){rf=Math.min(1,H2SM[idx]);gf=Math.min(1,CH4M[idx]);bf=Math.min(1,CO2M[idx]*.8);}
       else if(layer===4){const oxv=O2*.9;rf=Math.min(1,oxv*.3+(w2>.5?.05:.1));gf=Math.min(1,oxv*.5+mb*.2);bf=Math.min(1,oxv+.15);}
-      else{[rf,gf,bf]=terrainRGB(h,w2,vo,mb,fg,aN);}
+      else{[rf,gf,bf]=terrainRGB(h,w2,vo,mb,fg,aN,ICE[idx]);}
       const pi=idx*4;d[pi]=Math.min(255,rf*255);d[pi+1]=Math.min(255,gf*255);d[pi+2]=Math.min(255,bf*255);d[pi+3]=255;
     }
     terrainCtx.putImageData(img,0,0);
@@ -2283,11 +2314,11 @@ function drawPlanet2D(){
     const ti=Math.floor(u*N)%N,tj=Math.floor(v*N)%N,idx=tj*N+ti;
     const h=HM[idx],w2=WM[idx],vo=VM[idx],mb=MB[idx],fg=FG[idx];
     let rf,gf,bf;
-    if(layer===1){const tn=Math.max(0,Math.min(1,(TM[idx]-200)/1300));rf=tn;gf=tn>.5?1-tn:tn*.5;bf=1-tn;}
+    if(layer===1){const tn=Math.max(0,Math.min(1,(TM[idx]+30)/130));rf=tn;gf=tn>.5?1-tn:tn*.5;bf=1-tn;}
     else if(layer===2){rf=Math.min(1,VR[idx]*.5+mb*.2);gf=Math.min(1,mb*.5+fg*.4);bf=Math.min(1,OM[idx]*.3+NM[idx]*.2);}
     else if(layer===3){rf=Math.min(1,H2SM[idx]);gf=Math.min(1,CH4M[idx]);bf=Math.min(1,CO2M[idx]*.8);}
     else if(layer===4){const ox=O2*.9;rf=Math.min(1,ox*.3+(w2>.5?.05:.1));gf=Math.min(1,ox*.5+mb*.2);bf=Math.min(1,ox+.15);}
-    else{[rf,gf,bf]=terrainRGB(h,w2,vo,mb,fg,aN);const lt=Math.max(.3,.7+dx*.25-dy*.18);rf*=lt;gf*=lt;bf*=lt;}
+    else{[rf,gf,bf]=terrainRGB(h,w2,vo,mb,fg,aN,ICE[idx]);const lt=Math.max(.3,.7+dx*.25-dy*.18);rf*=lt;gf*=lt;bf*=lt;}
     const pi=(py*IW+px)*4;d[pi]=Math.min(255,rf*255);d[pi+1]=Math.min(255,gf*255);d[pi+2]=Math.min(255,bf*255);d[pi+3]=255;
   }}
   ctx.putImageData(img,ox,oy);
@@ -2729,7 +2760,7 @@ let mvKnSp=[];
 function simMV2D(dt){
   const ti=Math.floor(microU*N)%N,tj=Math.floor(microV*N)%N,idx=tj*N+ti;
   const mb=MB[idx],fg=FG[idx],nu=NM[idx],h2s=H2SM[idx],ch4=CH4M[idx];
-  const co2=CO2M[idx],light=Math.max(0,(1-simY/4.6e9-.28)*1.5);
+  const co2=CO2M[idx],light=Climate.light();
   const tScale=Math.max(.1,Math.min(playerSpeed,100));
 
   mvOrgs.forEach((o,oi)=>{
@@ -2901,7 +2932,7 @@ function drawMicro2D(){
   ctx.save();ctx.translate(cx,cy);ctx.scale(mvZoom,mvZoom);ctx.translate(-mvCamX,-mvCamY);
   // Chemistry background
   const ti=Math.floor(microU*N)%N,tj=Math.floor(microV*N)%N,idx=tj*N+ti;
-  const mb=MB[idx],fg=FG[idx],h2s=H2SM[idx],co2=CO2M[idx],light=Math.max(0,(1-simY/4.6e9-.28)*1.5);
+  const mb=MB[idx],fg=FG[idx],h2s=H2SM[idx],co2=CO2M[idx],light=Climate.light();
   const bgR=Math.floor(h2s*30+10),bgG=Math.floor(mb*20+h2s*20+light*15+5),bgB=Math.floor(co2*20+10);
   ctx.fillStyle='rgb('+bgR+','+bgG+','+bgB+')';ctx.fillRect(-MV_W,-MV_W,MV_W*2,MV_W*2);
   // World-fixed patches (move correctly with camera)
@@ -3299,7 +3330,7 @@ const ERA_EVENTS = [
   // id, maxY（これより過去では発火しない）, minY（これより新しくなったら発火）, 条件fn
   {id:'chemo',   min:3.8e9, max:4.5e9, title:'化学合成細菌の誕生',      desc:'熱水噴出孔にて',      cond: ()=> organisms.some(o=>o.g[14]>.6)},
   {id:'photo',   min:2.7e9, max:3.8e9, title:'光合成の発生',            desc:'太陽エネルギーの利用', cond: ()=> organisms.some(o=>o.g[13]>.6)},
-  {id:'oxygen',  min:2.2e9, max:2.7e9, title:'大酸素化イベント',         desc:'大気に酸素が満ちる',   cond: ()=> O2 > 0.15},
+  {id:'oxygen',  min:0.6e9, max:3.5e9, title:'大酸素化イベント',         desc:'大気に酸素が満ちる',   cond: ()=> O2 > 0.15},
   {id:'eukaryote',min:1.5e9,max:2.5e9, title:'真核生物・多細胞化',       desc:'細胞の協調',           cond: ()=> peakCluster >= 4},
   {id:'cambrian', min:480e6, max:545e6, title:'カンブリア爆発',           desc:'生物多様性の急増',     cond: ()=> organisms.length > 30},
   {id:'land',     min:350e6, max:450e6, title:'生命の陸上進出',           desc:'水を離れる',           cond: ()=> organisms.some(o=>{const i=Math.floor(o.u*N)%N,j=Math.floor(o.v*N)%N;return WM[j*N+i]<.5&&o.g[20]<.4;})},
@@ -3324,7 +3355,7 @@ function updHUD(){
   const ep = getEpoch(simY);
   document.getElementById('ep').textContent=ep+(timeFrozen?' ⏸憑依':'');
   document.getElementById('yr').textContent=formatClock(effectiveSpeed(simY, playerSpeed))+'  ('+fmtY(simY)+')';
-  document.getElementById('tp').textContent=(1500*aN+15*cool).toFixed(0)+'°C 海'+Math.max(0,(cool-.15)*85).toFixed(0)+'% O₂'+(O2*100).toFixed(0)+'%'+(peakCluster>1?' 🔗'+peakCluster:'');
+  document.getElementById('tp').textContent=Climate.S.T.toFixed(0)+'°C'+(Climate.S.ice>.2?'❄':'')+' 海'+(oceanFrac*100).toFixed(0)+'% CO₂'+Climate.co2Label()+' O₂'+(O2*100).toFixed(0)+'%'+(peakCluster>1?' 🔗'+peakCluster:'');
   document.getElementById('hc').textContent=organisms.length+'/'+colonies.length+'拠点';
   let totalMB=0;for(let i=0;i<N*N;i++)totalMB+=MB[i];
   document.getElementById('hm').textContent=(totalMB/(N*N)*100).toFixed(1)+'%';
@@ -3475,11 +3506,11 @@ document.getElementById('b-reset').addEventListener('click',()=>{
   Evo.reset();Disturb.reset();
   simY=4.6e9;clkY=4600000000;clkF=0;futureY=0;realtimeMode=false;firedEvents.clear();timeFrozen=false;possessed=null;paused=true;playerSpeed=SPD_VALS[4];organisms.length=0;colonies.length=0;selOrg=null;CP=200;genMax=0;orgId=0;colId=0;knownSp.length=0;pendingNS=null;colonyMode=false;focusCol=null;
   MB.fill(0);VR.fill(0);FG.fill(0);OM.fill(0);PM.fill(0);
-  O2=0;globalCO2=.95;globalCH4=.55;photoBiomass=0;peakCluster=0;
-  gameLog.length=0;for(const k in logStats)delete logStats[k];for(const k in eventFired)delete eventFired[k];clusterTierFired={};
+  O2=0;globalCO2=.95;globalCH4=.55;photoBiomass=0;photoProd=0;peakCluster=0;
+  gameLog.length=0;for(const k in logStats)delete logStats[k];clusterTierFired={};
   document.getElementById('col-mode').style.display='none';document.getElementById('b-addcol').classList.remove('on');
   document.getElementById('b-pause').classList.add('on');document.getElementById('b-play').classList.remove('on');
-  setView(V_PLANET);initPlates(42);genTerrain();updHUD();
+  setView(V_PLANET);initWorld();terrainTextureDirty=true;updHUD();
   logEvent('TERRAIN',{event:'リセット',simY:Math.round(simY)});
   showStartScreen();
 });
@@ -4086,8 +4117,7 @@ const Genome = {
     for (let i = 0; i < GC; i++) g[i] = Math.random() * 0.5;
     g[16] = Math.random() * 0.3;
     g[12] = 0.5 + Math.random() * 0.3;
-    if (temp > 400) {
-      g[18] = 0.65 + Math.random() * 0.35;
+    if (temp > 70) {
       g[14] = 0.6  + Math.random() * 0.4;
       g[10] = 0.4  + Math.random() * 0.3;
     } else if (isWater) {
@@ -4099,6 +4129,9 @@ const Genome = {
       g[12] = 0.5  + Math.random() * 0.4;
     }
     if (h2s > 0.3) g[14] = Math.max(g[14], 0.55);
+    // 気温（摂氏）に合った耐熱・耐寒: 好適温 −20 + g18²·120 + g14²·20 − g19²·20 がその場の気温になるように決める
+    if (temp < 8) g[19] = 0.6 + Math.random() * 0.35;
+    g[18] = Math.sqrt(Math.max(0, Math.min(1, (temp + 20 - g[14]*g[14]*20 + g[19]*g[19]*20) / 120 + (Math.random() - 0.5) * 0.06)));
     return g;
   },
 
@@ -4229,7 +4262,7 @@ const Model3D = {
 // ---- Terrain: 地形 ---------------------------------------------------
 const Terrain = {
   generate:    ()          => genTerrain(),
-  color:       (h,w,vo,mb,fg,aN) => terrainRGB(h, w, vo, mb, fg, aN),
+  color:       (h,w,vo,mb,fg,aN,ice) => terrainRGB(h, w, vo, mb, fg, aN, ice),
   chemistryAt: idx => ({
     h2s: H2SM[idx], ch4: CH4M[idx], co2: CO2M[idx],
     temp: TM[idx], water: WM[idx] > 0.5,
@@ -4468,9 +4501,30 @@ function showStartScreen(){
   document.getElementById('b-pause').classList.add('on');document.getElementById('b-play').classList.remove('on');
   const el=document.getElementById('start');if(el)el.style.display='flex';
 }
+// ---- 星えらび（地球 / 仮想の星 / カスタム） ----
+const plCustom={id:'custom',name:'カスタム',desc:'恒星・軌道・水の量を自分で決める',seed:500,starL:1,dist:1,ocean:.5,outgas:1};
+let plSel=PLANET;
+const PL_SLIDERS=[['starL','恒星の明るさ',.3,1.6,.01,v=>'太陽の'+Math.round(v*100)+'%'],['dist','軌道の距離',.5,1.8,.01,v=>v.toFixed(2)+'AU'],
+  ['ocean','水の量（海の割合）',0,.98,.01,v=>Math.round(v*100)+'%'],['outgas','火山活動',.3,3,.1,v=>'×'+v.toFixed(1)],['seed','地形の種',1,999,1,v=>String(v)]];
+function renderPlanets(){
+  const list=document.getElementById('pl-list');list.innerHTML='';
+  Climate.PLANETS.concat([plCustom]).forEach(p=>{const b=document.createElement('button');b.className='nsb';b.textContent=p.name;
+    if(p===plSel||p.id===plSel.id){b.style.borderColor='#e8c49e';b.style.color='#e8c49e';}
+    b.addEventListener('click',()=>{plSel=p;renderPlanets();});list.appendChild(b);});
+  const cu=document.getElementById('pl-custom');cu.style.display=plSel.id==='custom'?'grid':'none';
+  if(plSel.id==='custom'&&!cu.childElementCount){PL_SLIDERS.forEach(([k,label,min,max,st,fmt])=>{
+    const l=document.createElement('span');l.textContent=label;const r=document.createElement('input');r.type='range';r.min=min;r.max=max;r.step=st;r.value=plCustom[k];
+    const o=document.createElement('span');o.textContent=fmt(plCustom[k]);
+    r.addEventListener('input',()=>{plCustom[k]=+r.value;o.textContent=fmt(plCustom[k]);renderPlanets();});cu.append(l,r,o);});}
+  const flux=plSel.starL/(plSel.dist*plSel.dist);
+  document.getElementById('pl-info').innerHTML=plSel.desc+'<br>受ける光: 地球の'+Math.round(flux*100)+'%　海: '+Math.round(plSel.ocean*100)+'%　火山: ×'+plSel.outgas.toFixed(1);
+}
+renderPlanets();
 document.getElementById('start-go').addEventListener('click',()=>{
   document.getElementById('start').style.display='none';
-  flash('⚪ 無の地球から開始\n惑星を右クリックで拠点を設置');
+  PLANET=Object.assign({},plSel);initWorld();terrainTextureDirty=true;updHUD();
+  logEvent('TERRAIN',{event:'惑星を選択',planet:PLANET.name,starL:PLANET.starL,dist:PLANET.dist,ocean:PLANET.ocean});
+  flash('⚪ 無の'+(PLANET.id==='custom'?'星':PLANET.name)+'から開始\n惑星を右クリックで拠点を設置');
 });
 
 // ================================================================
@@ -4616,7 +4670,7 @@ window.ModuleLoader = ModuleLoader;
 
 // ---- Main loop ----
 let terrT=0;
-initPlates(42);genTerrain();renderFavs();updHUD();
+initWorld();renderFavs();updHUD();
 logEvent('TERRAIN',{event:'初期化',simY:Math.round(simY),epoch:'冥王代'});
 showStartScreen();
 
