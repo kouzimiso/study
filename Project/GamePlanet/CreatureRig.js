@@ -274,7 +274,7 @@ function nearestAnchor(R,p,forceParticle){
   return best||{t:'T',l:sub(p,R.restCom||[0,0,0])};
 }
 // 翼・甲羅・殻などは胴体に付ける（脚の関節に付くと脚の向きで回ってしまう）
-const BODY_ORGANS={wing:1,membrane:1,carapace:1,shell:1,bell:1,cap:1};
+const BODY_ORGANS={wing:1,membrane:1,carapace:1,shell:1,bell:1,cap:1,cell:1};
 function organAnchor(R,o){return BODY_ORGANS[o.type]&&R.tb?{t:'T',l:sub(o.p,R.restCom)}:nearestAnchor(R,o.p,null);}
 function dirToLocal(R,a,dir){if(a.t==='T')return dir.slice();return toLocal(restFrame(R,a.i),dir);}
 // 質点の休息フレーム（チェーン接線基準）

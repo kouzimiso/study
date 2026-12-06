@@ -171,6 +171,7 @@ function organColor(o,col){const[r,g,b]=col,k=o.type;
     case'foliage':return[r*.55,Math.min(1,g*.8+.1),b*.4];
     case'snout':return[r*.9,g*.9,b*.85];
     case'tentacle':return[r,g,b];
+    case'cell':return o.col||[r,g,b];
     default:return[r,g,b];
   }}
 
@@ -337,6 +338,7 @@ class CreatureLayer{
         case'tongue':put(this.cone,s*.03,s*1.0,s*.03);break;
         case'pincer':put(this.ellip,s*.42,s*.7,s*.32,s*.45);put(this.cone,s*.16,s*.9,s*.14,s*.9);break;   // はさみ（掌と指）
         case'polyp':put(this.ball,s*.45,s*.45,s*.45);break;
+        case'cell':put(this.ellip,s,s,s*.85);break;   // CellGenesis で生まれた体の細胞（型ごとの色）
         case'foliage':this.setSkin([0,0,freq*.6,.1]);put(this.ellip,s*1.1,s*.9,s*1.0);this.setSkin([sk,0,freq*1.4,wet]);break;   // 樹冠の葉むら
         case'flower':{for(let k=0;k<5;k++){const a=k/5*6.283,dd=v3.norm(v3.add(v3.mul(B[0],Math.cos(a)),v3.mul(B[2],Math.sin(a)))),Bp=perpFrame(dd,dirW);
             this.flat.push(T3(v3.mul(Bp[0],s*.32)),T3(v3.mul(Bp[1],s*.62)),T3(v3.mul(Bp[2],s*.05)),T3(v3.add(p,v3.mul(dd,s*.55))),col);}

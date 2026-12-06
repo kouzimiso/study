@@ -885,7 +885,7 @@ function drawSegM(cx,p,rc){
 
 // 体制ごとの新しい器官は、2D では似た形の既存器官で描く
 const ORGAN_2D={snout:'muzzle',wing:'feather',membrane:'fin',petal:'leaf',beak:'claw',pincer:'claw',antenna:'whisker',tongue:'whisker',
-  polyp:'fruit',foliage:'leaf',shell:'core',carapace:'core',cap:'core',bell:'core',flower:'fruit'};
+  polyp:'fruit',foliage:'leaf',shell:'core',carapace:'core',cap:'core',bell:'core',flower:'fruit',cell:'fruit'};
 function drawOrganM(cx,p,rc){
   const[r,g,b]=p.col,s=Math.max(1,p.size),k=ORGAN_2D[p.kind]||p.kind,R=v=>rc(v);
   if(k==='eye'){
@@ -1000,11 +1000,39 @@ function padGenome(g){
 }
 // opt: {grade: 進化段階（体制の候補を絞る）, arch: 体制を直接指定}
 function build(g,opt){ return buildModelMorpho(padGenome(g),opt); }
+
+/* ---- CellGenesis で生まれた「細胞の塊」の体 ----
+   cells: [[x, y, 型番号, 半径], ...]（主軸を x・前を +x、最大半径 1 に正規化。型番号は CELL_BODY_TYPES の順）
+   微生物の体（浮遊モード）をもとに、細胞を一つずつ型ごとの色の球として並べる。鞭毛細胞には鞭毛を付ける */
+const CELL_BODY_TYPES=['stem','flagella','photo','armor','sensor','digest','muscle','nerve','transport','germ','toxin','chemo'];
+const CELL_BODY_COL={stem:[.78,.74,.66],flagella:[.3,1,.8],photo:[.3,.95,.35],sensor:[1,.92,.3],armor:[.7,.62,.48],transport:[.35,.8,1],
+  digest:[1,.55,.15],nerve:[.55,.6,1],toxin:[.8,.2,1],chemo:[1,.85,.2],muscle:[1,.3,.3],germ:[.12,.5,.2]};
+function buildFromCells(g,cells){
+  const G=padGenome(g),m=buildModelMorpho(G,{arch:'microbe'});
+  const s0=3+G[16]*9,Rb=s0*1.7,z0=s0*0.9;
+  const organs=m.organs.filter(o=>o.type==='core').map(o=>Object.assign({},o,{size:s0*0.08}));   // 胴の重心用（細胞に隠れる）
+  // 浮遊モードの目印になる短い鞭毛を1本だけ中央に残す（細胞に隠れる）
+  const strokes=m.strokes.slice(0,1).map(st=>Object.assign({},st,{pts:st.pts.slice(0,2).map(q=>({p:[q.p[0]*0.2,q.p[1]*0.2,z0],r:s0*0.05}))}));
+  cells.forEach((c,i)=>{
+    const x=+c[0]||0,y=+c[1]||0,t=CELL_BODY_TYPES[c[2]|0]||'stem',r=Math.max(0.02,+c[3]||0.06);
+    const rho=Math.min(1,Math.hypot(x,y)),layer=((i*7)%3)-1;
+    const p=[x*Rb,y*Rb,z0+layer*Math.sqrt(Math.max(0,1-rho*rho))*Rb*0.18];
+    organs.push({type:'cell',p,dir:[0,0,1],size:r*Rb*1.08,depth:0,free:1,col:CELL_BODY_COL[t]});
+    if(t==='flagella'&&rho>0.55){   // 外側の鞭毛細胞から外へ伸びる鞭毛
+      const ux=x/(rho||1),uy=y/(rho||1),L=r*Rb*2.6;
+      strokes.push({pts:[0,0.5,1].map(k=>({p:[p[0]+ux*(r*Rb+L*k),p[1]+uy*(r*Rb+L*k)+Math.sin(k*3+i)*L*0.12,p[2]],r:r*Rb*(0.22-0.12*k)})),
+        fiber:1,depth:1,kind:'soft',group:'cilia'});}
+  });
+  let viewR=1;organs.forEach(o=>viewR=Math.max(viewR,Math.hypot(o.p[0],o.p[1],o.p[2])+o.size));
+  return Object.assign(m,{plan:'cellbody',arch:'cellbody',archName:PLAN_NAMES.cellbody,organs,strokes,
+    size:Math.max(3,viewR/3.0),eyeCount:0,legCount:0,cellBody:true});
+}
 for(const k in ARCH)PLAN_NAMES[k]=ARCH[k].name;
+PLAN_NAMES.cellbody='細胞の集まり（CellGenesis）';
 
   return {
     build, draw: drawCreatureMorpho, complexity:(g)=>complexityMorpho(padGenome(g)),
     color:(g)=>LifeGfx.color(padGenome(g)), padGenome,
-    PLAN_NAMES, GC, buildRaw: buildModelMorpho, ARCH, chooseArch
+    PLAN_NAMES, GC, buildRaw: buildModelMorpho, ARCH, chooseArch, buildFromCells, CELL_BODY_TYPES
   };
 })();

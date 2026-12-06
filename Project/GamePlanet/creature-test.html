@@ -146,6 +146,7 @@ th{color:var(--blue);font-weight:600}
 <script src="Evolution.js"></script>
 <script src="CreatureRender3D.js"></script>
 <script src="LifeCycle.js"></script>
+<script src="CellGenesis.js"></script>
 <script>
 'use strict';
 // ゲーム本体と同じく、LifeCycle.js は trophic/traits をグローバル関数として参照する
@@ -445,6 +446,59 @@ test('進化段階で現れる体制が限られる（段階4: 刺胞動物、6:
   ['4jellyfish','6fish','6crab','6trilobite','6shrimp','7frog','7insect','7centipede','8lizard'].forEach(x=>assert(seen[x],x+' が一度も現れない'));
   const nine={};for(let i=0;i<600;i++){const g=new Float32Array(24).map(()=>Math.random());nine[Evo.build(Evo.constrain(g,9),9).plan]=1;}
   ['bird','mammal','snake','turtle','crocodile','flower','cactus','dinosaur','butterfly','palm'].forEach(x=>assert(nine[x],'段階9で '+x+' が現れない'));},seeded(13)));
+
+group('CellGenesis（細胞から生命へ）— 内部共生・多細胞化・分業・個体の誕生・ゲームへの取り込み');
+{
+const CG=CellGenesis,runTo=(w,key,max)=>{for(let i=0;i<max&&!w.firsts[key];i++)CG.step(w);return w.firsts[key];};
+// 遺伝子を指定した細胞を置くための小さな世界（捕食者なし・既存の細胞なし）
+const emptyWorld=o=>{const w=CG.create(Object.assign({seed:9,predators:0,initial:1},o||{}));w.cells=[];w.byId.clear();return w;};
+const gOf=over=>{const g=new Float32Array(24).fill(0.3);for(const k in over)g[k]=over[k];return g;};
+test('同じ乱数の種なら、同じ経過になる（再現できる）',()=>{const run=()=>{const w=CG.create({seed:7});for(let i=0;i<300;i++)CG.step(w);
+  return w.cells.length+':'+w.cells.reduce((a,c)=>a+c.x*3+c.y,0).toFixed(3);};assert(run()===run(),'結果が違う');});
+test('内部共生: 原核生物の世界で、好気性の細菌を取り込んだ細胞がミトコンドリアをもつ真核細胞になる。酸素がなければ起きない',()=>{
+  const w=CG.create({seed:2,start:'prokaryote'});const t=runTo(w,'euk',3000);assert(t!=null,'真核細胞が生まれない');
+  assert(w.cells.some(c=>c.euk&&c.mito),'ミトコンドリアをもつ細胞がいない');
+  const w0=CG.create({seed:2,start:'prokaryote',O2:0});for(let i=0;i<2000;i++)CG.step(w0);assert(!w0.firsts.euk&&!w0.cells.some(c=>c.mito),'酸素なしで真核化した');});
+test('クローン型の塊（分裂して離れない）は血縁度がほぼ1',()=>{const w=CG.create({seed:1,start:'eukaryote',settle:0.5});for(let i=0;i<600;i++)CG.step(w);
+  const B=CG.bodies(w).filter(b=>b.route==='clonal'&&b.n>=4);assert(B.length>0,'塊がない');
+  const r=B.reduce((a,b)=>a+b.r,0)/B.length;assert(r>=0.9,'平均血縁度 '+r.toFixed(2));});
+test('集合型: 飢えた細胞がシグナルで集まってくっつく。系統が混ざるので血縁度は1より低い',()=>{const w=emptyWorld({nutrient:0.1});
+  for(let i=0;i<24;i++){const c=CG._addCell(w,(i%6)*7-18,Math.floor(i/6)*7-10,gOf({3:0.8,6:0.9,17:0.4,8:0.6}),null);c.euk=1;c.mito=1;c.r=6.5;c.e=0;c.starve=40;}
+  w.N.fill(0);for(let i=0;i<40;i++){w.cells.forEach(c=>{c.e=0.01;c.starve=40;});CG.step(w);}
+  const B=CG.bodies(w).filter(b=>b.route==='aggregate');assert(B.length>0,'集合しない');const b=B.sort((a,c)=>c.n-a.n)[0];
+  assert(b.n>=4&&b.r<0.9,'n='+b.n+' 血縁度 '+b.r.toFixed(2));});
+test('分業と個体の誕生: 沈降選択の下で、大きく血縁度の高い塊が生殖細胞と体細胞に分かれ、「個体」として記録される',()=>{
+  const w=CG.create({seed:1,start:'eukaryote',settle:0.5});const t=runTo(w,'indiv',4000);assert(t!=null,'個体が生まれない');
+  const o=w.births.find(b=>b.kind==='individual');assert(o.mc.germSoma&&o.stats.types.germ>0,'生殖細胞がない: '+JSON.stringify(o.stats.types));
+  assert(Object.keys(o.stats.types).filter(k=>k!=='germ').length>=1&&o.mc.cells>=32&&o.stats.relatedness>=0.9,JSON.stringify(o.mc));});
+test('捕食者は口より大きな塊を食べられない（群体化が捕食から身を守る: Boraas et al. 1998）',()=>{const w=emptyWorld();
+  const big=[];for(let i=0;i<30;i++){const a=i*2.4,r=Math.sqrt(i)*7;const c=CG._addCell(w,Math.cos(a)*r,Math.sin(a)*r,gOf({3:0.9}),null);c.euk=1;c.r=6.5;c.e=2;big.push(c);}
+  big.forEach((c,i)=>{if(i)CG.link(c,big[i-1]);if(i>2)CG.link(c,big[i-3]);});
+  const lone=CG._addCell(w,150,0,gOf({}),null);lone.euk=1;lone.r=6.5;lone.e=2;
+  w.preds.push({x:0,y:0,r:16,dir:0,cool:0});w.preds.push({x:150,y:20,r:16,dir:0,cool:0});
+  for(let i=0;i<60;i++){w.cells.forEach(c=>c.e=2);CG.step(w);}
+  assert(!w.cells.includes(lone),'単独の細胞が食べられない');assert(big.filter(c=>c.alive).length>=25,'大きな塊が食べられた: 残り '+big.filter(c=>c.alive).length);});
+test('ゲームへの書き出し: 遺伝子24・体形10（0〜1）・進化段階2〜5・正規化した細胞の配置・多細胞情報',()=>{
+  const w=CG.create({seed:1,start:'eukaryote',settle:0.5});runTo(w,'indiv',4000);const o=w.births.find(b=>b.kind==='individual');
+  assert(o.g.length===24&&o.g.every(v=>v>=0&&v<=1),'遺伝子');assert(o.form.length===10&&o.form.every(v=>v>=0&&v<=1),'体形');
+  assert(o.grade>=2&&o.grade<=5,'段階 '+o.grade);assert(o.cells.length===o.mc.cells&&o.cells.every(c=>Math.hypot(c[0],c[1])<=1.01&&c[2]>=0&&c[2]<CG.TYPES.length),'細胞の配置');
+  assert(o.source==='CellGenesis'&&typeof o.trophic==='string'&&o.mc.route==='clonal'&&typeof o.name==='string','メタ情報');});
+test('体形の測定: 細長い塊は体節数が多く、放射状の塊は放射度が高い',()=>{
+  const mk=pts=>{const w=emptyWorld();const cs=pts.map(p=>{const c=CG._addCell(w,p[0],p[1],gOf({}),null);c.euk=1;c.r=6.5;return c;});cs.forEach((c,i)=>{if(i)CG.link(c,cs[i-1]);});
+    const b=CG.bodies(w)[0];b.st.germSoma=true;return CG.toOrganism(b,w);};
+  const line=mk(Array.from({length:20},(_,i)=>[i*13-120,(i%2)*3]));
+  const star=mk([[0,0]].concat(...[0,1,2,3,4].map(k=>[1,2,3,4].map(j=>[Math.cos(k*1.2566)*j*13,Math.sin(k*1.2566)*j*13]))));
+  assert(line.stats.elong>3&&line.form[3]>star.form[3],'細長さ '+line.stats.elong+' 体節 '+line.form[3]+'/'+star.form[3]);
+  assert(star.stats.peaks>=4&&star.form[4]>line.form[4],'突起 '+star.stats.peaks+' 放射度 '+star.form[4]+'/'+line.form[4]);});
+test('GamePlanet 側: 細胞の配置どおりの体で描き（段階2〜5）、浮遊モードで動く。段階6以降は体形の遺伝子を受け継いだ体制になる',()=>{
+  const w=CG.create({seed:1,start:'eukaryote',settle:0.5});runTo(w,'indiv',4000);const o=w.births.find(b=>b.kind==='individual');
+  const m=Evo.build(Float32Array.from(o.g),o.grade,o.form,o.cells);
+  assert(m.plan==='cellbody'&&m.organs.filter(x=>x.type==='cell').length===o.cells.length,m.plan);
+  const R=Rig.create(m,{scale:1,x:0,y:0,heading:0,env:()=>({z:0,n:[0,0,1],water:null})});Rig.setGoal(R,30,0);for(let i=0;i<60;i++)Rig.step(R,1/30);
+  assert(R.mode==='float'&&Rig.center(R).every(Number.isFinite),R.mode);
+  const m6=Evo.build(Evo.constrain(Float32Array.from(o.g),6),6,o.form,o.cells);assert(m6.plan!=='cellbody','段階6でも細胞の塊のまま');
+  const f2=o.form.slice();f2[4]=0.95;const ph=Evo.phenotype(Float32Array.from(o.g),6,f2);assert(Math.abs(ph[28]-0.95)<1e-6,'体形の遺伝子が表現型に入らない');});
+}
 
 group('3D描画（CreatureRender3D.js / CreatureRig.js / CreatureEngine.js）');
 test('全プリセットで形態を生成し、物理リグを作って1秒動かせる',()=>{PRESET_KEYS.forEach(k=>{const m=CreatureEngine.build(PRESETS[k].g());

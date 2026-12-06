@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CellGenesis — 細胞から生命へ</title>
+<style>
+:root{--bg:#06110f;--panel:#0c1c19;--line:rgba(140,230,200,.18);--ink:#d9efe8;--dim:#7fa59a;--acc:#7fe3c0;--warn:#ffd27a;--bad:#ff8a7a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hiragino Sans","Yu Gothic",system-ui,sans-serif;font-size:13px}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0;letter-spacing:.05em}
+header .sub{color:var(--dim);font-size:12px}
+header a{color:var(--acc);margin-left:auto;font-size:12px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:12px;padding:12px 16px}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px}
+#dish-wrap{position:relative}
+#dish{width:100%;aspect-ratio:1/1;display:block;border-radius:8px;background:#031210;cursor:crosshair;max-height:78vh}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
+button{background:#12302a;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button.on{background:#1f5a4a;border-color:var(--acc)}
+button.go{background:#1c5a44}
+select,input[type=number]{background:#0a1f1b;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font:inherit}
+label{color:var(--dim);font-size:12px}
+input[type=range]{width:110px;accent-color:var(--acc)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.stat{background:#0a1f1b;border-radius:6px;padding:6px 8px}
+.stat b{display:block;font-size:15px;color:var(--acc)}
+.stat span{font-size:11px;color:var(--dim)}
+h2{font-size:13px;margin:4px 0 8px;color:var(--acc);letter-spacing:.05em}
+#log{max-height:180px;overflow-y:auto;font-size:12px;line-height:1.6}
+#log div{border-bottom:1px solid rgba(140,230,200,.07);padding:2px 0}
+#log .t{color:var(--dim);margin-right:6px;font-variant-numeric:tabular-nums}
+#births{display:flex;flex-direction:column;gap:8px;max-height:420px;overflow-y:auto}
+.card{display:flex;gap:8px;background:#0a1f1b;border:1px solid var(--line);border-radius:6px;padding:6px;cursor:pointer}
+.card.sel{border-color:var(--acc)}
+.card canvas{width:64px;height:64px;flex-shrink:0;border-radius:4px;background:#031210}
+.card .nm{font-weight:bold}
+.card .meta{color:var(--dim);font-size:11px;line-height:1.5}
+.tag{display:inline-block;font-size:10px;padding:0 5px;border-radius:8px;background:#1f3f37;color:var(--acc);margin-left:4px}
+#prev{width:100%;aspect-ratio:4/3;display:block;border-radius:6px;background:#07121c}
+#info{font-size:12px;line-height:1.7;color:var(--ink)}
+#info .k{color:var(--dim)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px;color:var(--dim);margin-top:6px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:3px;vertical-align:-1px}
+details{margin-top:12px}
+details summary{cursor:pointer;color:var(--acc)}
+.explain{line-height:1.8;font-size:12.5px;color:var(--ink)}
+.explain p{margin:6px 0}
+.explain .ref{color:var(--dim);font-size:11px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1c5a44;color:#fff;padding:8px 14px;border-radius:8px;opacity:0;transition:opacity .3s;pointer-events:none;white-space:pre-line;text-align:center;z-index:9}
+#toast.show{opacity:1}
+#selbox{display:none;margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🧫 CellGenesis — 細胞から生命へ</h1>
+  <span class="sub">微生物が集まり、分業し、「一つの生命」になるまで。生まれた生命は GamePlanet に送れます。</span>
+  <a href="GamePlanet.html">🌍 GamePlanet を開く</a>
+</header>
+<main>
+  <section>
+    <div class="panel">
+      <div id="dish-wrap"><canvas id="dish" width="900" height="900"></canvas></div>
+      <div class="row">
+        <button id="b-play" class="on">⏸ 一時停止</button>
+        <label>速さ</label>
+        <select id="speed"><option value="1">×1</option><option value="4">×4</option><option value="10" selected>×10</option><option value="30">×30</option></select>
+        <label>はじまり</label>
+        <select id="start"><option value="eukaryote">真核細胞から</option><option value="prokaryote">原核生物（細菌）から</option></select>
+        <label>乱数</label><input type="number" id="seed" value="5" style="width:70px">
+        <button id="b-reset">↺ やり直す</button>
+      </div>
+      <div class="row">
+        <label>酸素 <span id="o2v"></span></label><input type="range" id="o2" min="0" max="0.3" step="0.005" value="0.21">
+        <label>光 <span id="lightv"></span></label><input type="range" id="light" min="0" max="1" step="0.05" value="0.7">
+        <label>栄養 <span id="nutv"></span></label><input type="range" id="nut" min="0.1" max="1" step="0.05" value="0.6">
+        <label>捕食者 <span id="predv"></span></label><input type="range" id="pred" min="0" max="16" step="1" value="8">
+      </div>
+      <div class="row">
+        <label title="Ratcliff et al. 2012: 試験管の底に沈んだ大きな塊だけを次の培養へ移す">⏬ 沈降選択 <span id="setv"></span></label><input type="range" id="settle" min="0" max="0.8" step="0.05" value="0.5">
+        <label>突然変異 <span id="mutv"></span></label><input type="range" id="mut" min="0.01" max="0.2" step="0.01" value="0.06">
+      </div>
+      <div class="stats">
+        <div class="stat"><b id="s-t">0</b><span>時間（ステップ）</span></div>
+        <div class="stat"><b id="s-n">0</b><span>細胞</span></div>
+        <div class="stat"><b id="s-euk">0</b><span>真核細胞</span></div>
+        <div class="stat"><b id="s-max">0</b><span>最大の塊（細胞数）</span></div>
+      </div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <h2>📜 できごと</h2>
+      <div id="log"></div>
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <details open>
+        <summary>大きな生物は「細胞の集合生命」と考えてよいのか</summary>
+        <div class="explain" id="explain"></div>
+      </details>
+    </div>
+  </section>
+  <aside>
+    <div class="panel">
+      <h2>🔎 選んだ塊</h2>
+      <div id="info" class="explain" style="color:var(--dim)">シャーレの細胞をクリックすると、その細胞が属する塊（体）を調べられます。</div>
+      <div id="selbox" class="row">
+        <button id="b-select" title="この塊だけを新しい培地へ移す（実験者による人為選択）">🧪 この塊を選んで移す</button>
+        <button id="b-snap">📸 生命として記録</button>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <h2>🎮 ゲームでの姿</h2>
+      <canvas id="prev" width="640" height="480"></canvas>
+      <div class="row">
+        <label>ゲームで進化したら</label>
+        <select id="pgrade"></select>
+      </div>
+      <div id="pinfo" class="explain" style="font-size:12px;color:var(--dim)">誕生した生命を選ぶと、GamePlanet での姿をここに表示します。</div>
+      <div class="row">
+        <button id="b-send" class="go" disabled>🌍 GamePlanet へ送る</button>
+        <button id="b-json" disabled>⬇ JSON</button>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <h2>✨ 誕生した生命 <span id="bcount" class="tag">0</span></h2>
+      <div id="births"><div style="color:var(--dim);font-size:12px">まだいません。分裂した細胞がくっついて群体になり、分業すると「個体」が生まれます。</div></div>
+      <div class="row"><button id="b-jsonall">⬇ すべてを JSON で書き出し（GamePlanet の「📥インポート」で読み込めます）</button></div>
+    </div>
+  </aside>
+</main>
+<div id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="CellGenesis.js"></script>
+<script src="CreatureRig.js"></script>
+<script src="CreatureEngine.js"></script>
+<script>window.trophic=g=>CellGenesis.trophic(g);</script>
+<script src="Evolution.js"></script>
+<script src="CreatureRender3D.js"></script>
+<script>
+'use strict';
+const CG=CellGenesis,$=id=>document.getElementById(id);
+const HAS3D=typeof THREE!=='undefined';
+let W=null,running=true,selBody=null,selOrg=null;
+const FAV_KEY='primordial_favs';
+const css=c=>'rgb('+c.map(v=>Math.round(Math.min(1,v)*255)).join(',')+')';
+
+function toast(t){const el=$('toast');el.textContent=t;el.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('show'),2600);}
+
+// ---------- 世界 ----------
+function reset(){
+  W=CG.create({seed:+$('seed').value||1,start:$('start').value,O2:+$('o2').value,light:+$('light').value,nutrient:+$('nut').value,
+    predators:+$('pred').value,settle:+$('settle').value,mutation:+$('mut').value});
+  selBody=null;$('selbox').style.display='none';
+  renderBirths();
+}
+function syncParams(){
+  if(!W)return;
+  W.O2=+$('o2').value;W.light=+$('light').value;W.nutrient=+$('nut').value;W.settle=+$('settle').value;W.mutation=+$('mut').value;
+  const np=+$('pred').value;while(W.preds.length<np)W.preds.push({x:0,y:0,r:16,dir:Math.random()*6.283,cool:0});W.preds.length=np;
+  $('o2v').textContent=(W.O2*100).toFixed(1)+'%';$('lightv').textContent=W.light.toFixed(2);$('nutv').textContent=W.nutrient.toFixed(2);
+  $('predv').textContent=np;$('setv').textContent=W.settle.toFixed(2);$('mutv').textContent=W.mutation.toFixed(2);
+}
+['o2','light','nut','pred','settle','mut'].forEach(id=>$(id).addEventListener('input',syncParams));
+$('b-reset').onclick=()=>{reset();syncParams();};
+$('b-play').onclick=()=>{running=!running;$('b-play').textContent=running?'⏸ 一時停止':'▶ 再開';$('b-play').classList.toggle('on',running);};
+
+// ---------- シャーレの描画 ----------
+const dish=$('dish'),dx=dish.getContext('2d');
+function drawDish(){
+  const S=dish.width,sc=S/W.W,cx=S/2;
+  const X=x=>cx+x*sc,Y=y=>cx+y*sc;
+  dx.fillStyle='#020c0a';dx.fillRect(0,0,S,S);
+  // 栄養（緑がかった明るさ）とシグナル（紫）
+  const G=W.G,gs=S/G;
+  for(let j=0;j<G;j++)for(let i=0;i<G;i++){const n=W.N[j*G+i],s=Math.min(1,W.S[j*G+i]*3);
+    dx.fillStyle=`rgba(${Math.round(20+s*90)},${Math.round(40+n*90)},${Math.round(38+n*50+s*90)},1)`;dx.fillRect(i*gs,j*gs,gs+1,gs+1);}
+  dx.save();dx.beginPath();dx.arc(cx,cx,W.R*sc,0,6.283);dx.lineWidth=3;dx.strokeStyle='rgba(180,240,220,.25)';dx.stroke();dx.restore();
+  // 結合
+  dx.lineWidth=Math.max(1,sc*1.2);dx.strokeStyle='rgba(230,255,245,.35)';dx.beginPath();
+  for(const c of W.cells)for(const id of c.links){if(id<c.id)continue;const o=W.byId.get(id);if(!o)continue;dx.moveTo(X(c.x),Y(c.y));dx.lineTo(X(o.x),Y(o.y));}
+  dx.stroke();
+  // 選んだ塊の輪
+  if(selBody){const b=CG.bodies(W).find(x=>x.id===selBody);if(b){dx.beginPath();dx.arc(X(b.x),Y(b.y),(b.rg*1.6+12)*sc,0,6.283);dx.strokeStyle='rgba(255,230,120,.8)';dx.lineWidth=2;dx.stroke();}}
+  // 細胞
+  for(const c of W.cells){const r=c.r*sc,col=CG.TYPE_COL[c.type]||CG.TYPE_COL.stem;
+    dx.beginPath();dx.arc(X(c.x),Y(c.y),r,0,6.283);
+    dx.fillStyle=c.role==='soma'||c.role==='germ'?css(col):css(col.map(v=>v*0.75+0.08));dx.fill();
+    if(c.euk){dx.beginPath();dx.arc(X(c.x),Y(c.y),r*0.38,0,6.283);dx.fillStyle='rgba(40,30,60,.7)';dx.fill();}   // 核
+    if(c.plast){dx.beginPath();dx.arc(X(c.x)+r*0.45,Y(c.y)-r*0.3,r*0.22,0,6.283);dx.fillStyle='#2c8a3a';dx.fill();}   // 葉緑体
+    if(c.cheat){dx.beginPath();dx.arc(X(c.x),Y(c.y),r+1.5,0,6.283);dx.strokeStyle='#ff6a6a';dx.lineWidth=1.2;dx.stroke();}
+    if(!c.links.length&&c.g[17]>0.35){dx.beginPath();dx.moveTo(X(c.x),Y(c.y));dx.lineTo(X(c.x-Math.cos(c.dir)*c.r*2.4),Y(c.y-Math.sin(c.dir)*c.r*2.4));dx.strokeStyle='rgba(180,255,230,.4)';dx.lineWidth=1;dx.stroke();}
+  }
+  // 捕食者（大きな食作用性の原生生物）
+  for(const p of W.preds){dx.beginPath();dx.arc(X(p.x),Y(p.y),p.r*sc,0,6.283);dx.fillStyle='rgba(255,140,120,.22)';dx.fill();dx.strokeStyle='rgba(255,150,130,.7)';dx.lineWidth=1.5;dx.stroke();
+    dx.beginPath();dx.arc(X(p.x+Math.cos(p.dir)*p.r*0.6),Y(p.y+Math.sin(p.dir)*p.r*0.6),p.r*0.3*sc,0,6.283);dx.fillStyle='rgba(60,10,10,.6)';dx.fill();}
+}
+function legend(){$('legend').innerHTML=CG.TYPES.map(t=>`<span><i style="background:${css(CG.TYPE_COL[t])}"></i>${CG.TYPE_NAME[t]}</span>`).join('')+
+  '<span><i style="background:rgba(255,140,120,.5)"></i>捕食者</span><span><i style="background:#fff;border:2px solid #ff6a6a;box-sizing:border-box"></i>裏切り者</span>';}
+
+// ---------- 塊を調べる ----------
+dish.addEventListener('click',e=>{
+  const rc=dish.getBoundingClientRect(),S=dish.width,sc=S/W.W;
+  const x=((e.clientX-rc.left)/rc.width*S-S/2)/sc,y=((e.clientY-rc.top)/rc.height*S-S/2)/sc;
+  let best=null,bd=1e9;for(const c of W.cells){const d=(c.x-x)**2+(c.y-y)**2;if(d<bd){bd=d;best=c;}}
+  if(!best||bd>(best.r+10)**2){selBody=null;$('selbox').style.display='none';$('info').innerHTML='塊のない場所です。細胞をクリックしてください。';return;}
+  const b=CG.bodies(W).find(x=>x.cells.includes(best));
+  if(!b){selBody=null;$('selbox').style.display='none';showCell(best);return;}
+  selBody=b.id;showBody(b);
+});
+function showCell(c){$('info').innerHTML=`<span class="k">単独の細胞</span> ${c.euk?'真核細胞'+(c.plast?'（葉緑体あり）':'（ミトコンドリアあり）'):'原核生物（細菌・古細菌）'} ／ 型: ${CG.TYPE_NAME[c.type]}<br>
+  <span class="k">接着</span> ${c.g[3].toFixed(2)} <span class="k">幹細胞</span> ${c.g[9].toFixed(2)} <span class="k">運動</span> ${c.g[17].toFixed(2)} <span class="k">エネルギー</span> ${c.e.toFixed(2)}`;}
+function showBody(b){
+  const o=CG.toOrganism(b,W),tc=o.stats.types;
+  $('selbox').style.display='flex';
+  $('info').innerHTML=`<b>${o.name}</b> <span class="tag">${b.st.route==='aggregate'?'集合型':'クローン型'}</span>${b.st.germSoma?'<span class="tag">分業</span>':''}<br>
+  <span class="k">細胞</span> ${b.n} ／ <span class="k">血縁度</span> ${b.r.toFixed(2)} ／ <span class="k">細長さ</span> ${o.stats.elong} ／ <span class="k">進化段階</span> ${Evo.label(o.grade,o.g)}<br>
+  <span class="k">細胞型</span> ${Object.keys(tc).map(t=>CG.TYPE_NAME[t]+'×'+tc[t]).join('、')}${o.stats.cheaters?'<br><span style="color:var(--bad)">裏切り者 '+o.stats.cheaters+'</span>':''}`;
+}
+$('b-select').onclick=()=>{if(selBody&&CG.selectBody(W,selBody)){toast('🧪 選んだ塊を新しい培地へ移しました');selBody=null;$('selbox').style.display='none';}};
+$('b-snap').onclick=()=>{const b=selBody&&CG.bodies(W).find(x=>x.id===selBody);if(!b)return;const o=CG.toOrganism(b,W);o.kind=b.st.germSoma?'individual':b.st.route==='aggregate'?'fruiting':'colony';o.t=W.t;o.manual=true;W.births.push(o);renderBirths();pick(o);toast('📸 '+o.name+' を記録しました');};
+
+// ---------- 誕生した生命 ----------
+const KIND={individual:'個体',fruiting:'子実体（集合型）',colony:'群体'};
+function drawCells(cv,o){const x=cv.getContext('2d'),S=cv.width;x.fillStyle='#031210';x.fillRect(0,0,S,S);
+  const sc=S*0.44;o.cells.forEach(c=>{const t=CG.TYPES[c[2]]||'stem';x.beginPath();x.arc(S/2+c[0]*sc,S/2+c[1]*sc,Math.max(1.2,c[3]*sc),0,6.283);x.fillStyle=css(CG.TYPE_COL[t]);x.fill();});}
+function renderBirths(){
+  const el=$('births');const list=W?W.births.slice().reverse():[];
+  $('bcount').textContent=list.length;
+  if(!list.length){el.innerHTML='<div style="color:var(--dim);font-size:12px">まだいません。分裂した細胞がくっついて群体になり、分業すると「個体」が生まれます。</div>';return;}
+  el.innerHTML='';
+  list.forEach(o=>{const d=document.createElement('div');d.className='card'+(o===selOrg?' sel':'');
+    d.innerHTML=`<canvas width="128" height="128"></canvas><div><div class="nm">${o.name}<span class="tag">${KIND[o.kind]||''}</span></div>
+      <div class="meta">${Evo.label(o.grade,o.g)} ／ ${o.mc.cells}細胞・${o.mc.types}細胞型<br>血縁度 ${o.stats.relatedness} ／ t=${o.t}${o.stats.cheaters?' ／ 裏切り者 '+o.stats.cheaters:''}</div></div>`;
+    drawCells(d.querySelector('canvas'),o);d.onclick=()=>pick(o);el.appendChild(d);});
+}
+let lastBirths=0;
+function pick(o){selOrg=o;$('b-send').disabled=false;$('b-json').disabled=false;
+  $('pgrade').value=String(o.grade);buildPreview();renderBirths();
+  const tr={plant:'植物（独立栄養）',herbivore:'草食',carnivore:'肉食',omnivore:'雑食',detritivore:'腐食'}[o.trophic]||o.trophic;
+  $('pinfo').innerHTML=`<b style="color:var(--ink)">${o.name}</b>：${Evo.label(o.grade,o.g)}・${tr}・${o.mc.cells}細胞<br>
+  ゲームでは、取り込んだ時点の段階（${o.grade}）から進化を続けます。段階5までは細胞の並びのまま描き、それより先は体形の遺伝子（細長さ・突起の数など）を受け継いだ体制になります。`;}
+
+// ---------- 3D プレビュー（ゲームでの姿） ----------
+let P3=null;
+function init3D(){if(P3||!HAS3D)return;
+  const canvas=document.createElement('canvas'),renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+  renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.shadowMap.enabled=true;
+  const scene=new THREE.Scene();scene.background=new THREE.Color(0x07121c);
+  const camera=new THREE.PerspectiveCamera(40,4/3,0.5,5000);
+  scene.add(new THREE.HemisphereLight(0xcfe3ff,0x403020,0.7));
+  const sun=new THREE.DirectionalLight(0xffffff,1.3);sun.position.set(150,300,120);sun.castShadow=true;scene.add(sun);
+  const gg=new THREE.CircleGeometry(600,48);gg.rotateX(-Math.PI/2);
+  const ground=new THREE.Mesh(gg,new THREE.MeshStandardMaterial({color:0x14201c,roughness:1}));ground.receiveShadow=true;scene.add(ground);
+  P3={renderer,canvas,scene,camera,layer:new Gfx3D.CreatureLayer(scene,6000),st:null,t:0};
+}
+const GRADE_OPTS=[2,3,4,5,6,7,8,9];
+$('pgrade').innerHTML=GRADE_OPTS.map(g=>`<option value="${g}">段階${g}: ${Evo.GRADES[g].name}</option>`).join('');
+$('pgrade').onchange=buildPreview;
+function buildPreview(){if(!selOrg||!HAS3D)return;init3D();
+  const o=selOrg,gr=+$('pgrade').value,g=Float32Array.from(o.g);
+  if(gr>o.grade)Evo.constrain(g,gr);
+  const m=Evo.build(g,gr,o.form,o.cells);
+  P3.st={R:Rig.create(m,{scale:1,x:0,y:0,heading:0,env:()=>({z:0,n:[0,0,1],water:null})}),plan:m.plan,arch:m.archName};
+  P3.t=0;}
+function render3D(dt){if(!P3||!P3.st)return;const cv=$('prev'),w=cv.width,h=cv.height,{renderer,canvas,scene,camera,layer}=P3,R=P3.st.R;
+  if(canvas.width!==w||canvas.height!==h)renderer.setSize(w,h,false);
+  P3.t+=dt;if(R.mode!=='plant'){const rad=Math.max(40,R.hipH*6),a=P3.t*0.25;Rig.setGoal(R,Math.cos(a)*rad,Math.sin(a)*rad);}
+  Rig.step(R,dt);layer.begin();layer.add(R,{t:P3.t,seed:0.37});layer.end();
+  const c=Rig.center(R);let ext=10;R.renderStrokes.forEach(rs=>rs.nodes.forEach(n=>{const p=Rig.pointAt(R,n.a);ext=Math.max(ext,Math.hypot(p[0]-c[0],p[1]-c[1])+n.r);}));
+  R.organs.forEach(o=>{if(!o.a)return;const p=Rig.pointAt(R,o.a);ext=Math.max(ext,Math.hypot(p[0]-c[0],p[1]-c[1])+o.size);});
+  const d=ext*3,yaw=P3.t*0.2;camera.aspect=w/h;camera.updateProjectionMatrix();
+  camera.position.set(c[0]+Math.sin(yaw)*d*0.9,c[2]+d*0.5,-c[1]+Math.cos(yaw)*d*0.9);camera.lookAt(c[0],c[2]*0.7,-c[1]);
+  renderer.render(scene,camera);const x=cv.getContext('2d');x.drawImage(canvas,0,0,w,h);
+  x.fillStyle='rgba(0,0,0,.45)';x.fillRect(0,h-24,w,24);x.fillStyle='#d9efe8';x.font='13px sans-serif';x.fillText('体制: '+(P3.st.arch||CreatureEngine.PLAN_NAMES[P3.st.plan]||P3.st.plan),8,h-7);}
+
+// ---------- ゲームへ送る ----------
+function favEntry(o){return{name:o.name,g:o.g.slice(),gen:0,trophic:o.trophic,grade:o.grade,form:o.form.slice(),cells:o.cells,mc:o.mc,
+  source:'CellGenesis',stats:o.stats,id:Date.now()+Math.floor(Math.random()*1000)};}
+$('b-send').onclick=()=>{if(!selOrg)return;
+  let favs=[];try{favs=JSON.parse(localStorage.getItem(FAV_KEY)||'[]');}catch(e){favs=[];}
+  favs.push(favEntry(selOrg));
+  try{localStorage.setItem(FAV_KEY,JSON.stringify(favs));toast('🌍 '+selOrg.name+' を GamePlanet の「お気に入り★」に送りました\nゲームの「🌍投入」で拠点に放せます');}
+  catch(e){toast('保存できませんでした。⬇ JSON で書き出して、ゲームの「📥インポート」から読み込んでください');}};
+function download(name,data){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,1)],{type:'application/json'}));a.download=name;a.click();}
+$('b-json').onclick=()=>{if(selOrg)download('cellgenesis_'+selOrg.name.replace(/[^\w぀-ヿ]/g,'')+'.json',[favEntry(selOrg)]);};
+$('b-jsonall').onclick=()=>{if(W&&W.births.length)download('cellgenesis_all.json',W.births.map(favEntry));else toast('まだ誕生した生命がいません');};
+
+// ---------- できごと・統計 ----------
+let lastEv=-1;
+function renderLog(){if(W.events.length===lastEv)return;lastEv=W.events.length;
+  $('log').innerHTML=W.events.slice().reverse().map(e=>`<div><span class="t">t=${e.t}</span>${e.text}</div>`).join('');}
+function renderStats(){const B=CG.bodies(W);$('s-t').textContent=W.t;$('s-n').textContent=W.cells.length;
+  $('s-euk').textContent=W.cells.filter(c=>c.euk).length;$('s-max').textContent=B.reduce((a,b)=>Math.max(a,b.n),0);
+  if(selBody){const b=B.find(x=>x.id===selBody);if(b)showBody(b);}}
+
+// ---------- 説明 ----------
+$('explain').innerHTML=`
+<p><b>半分そのとおりです。</b>大きな生物の体は、数十兆個の細胞が集まってできています（ヒトは約30兆個: Sender, Fuchs &amp; Milo 2016）。どの細胞も、それだけで生きていた単細胞の祖先の子孫です。生物学では、細胞がまとまって新しい単位の「個体」になる出来事を<b>主要な進化的移行</b>と呼びます（Maynard Smith &amp; Szathmáry 1995; Michod 2007）。</p>
+<p><b>ただし「別々の微生物が集まった」のとは少し違います。</b>動物や植物の体の細胞は、ほぼすべてが<b>1個の受精卵が分裂して離れなかった</b>クローンです（クローン型・staying together）。別々の細胞が集まる方法（集合型・coming together）は細胞性粘菌などに実在しますが、他人どうしの集まりでは<b>自分は殖えずに体のために働く役を他人に押しつける「裏切り者」</b>が得をしてしまいます。そのため、複雑な体へ進んだのは、血縁度がほぼ1で裏切りが割に合わないクローン型だけでした（Grosberg &amp; Strathmann 2007; Fisher et al. 2013; Strassmann et al. 2000）。</p>
+<p><b>一方で、文字どおり微生物が合体した出来事もあります。</b>私たちの細胞の中にあるミトコンドリアは、もとは独立して生きていた好気性の細菌でした。古細菌の仲間の細胞が細菌を取り込み、消化せずに共に暮らすようになった（内部共生）ことで、真核細胞が生まれました（Margulis 1967; Lane &amp; Martin 2010; Imachi et al. 2020）。植物の葉緑体も、取り込まれたシアノバクテリアです。さらに、ヒトの体には自分の細胞と同じくらいの数の細菌も住んでいます。</p>
+<p>このシミュレーションでは、①細菌が取り込まれて真核細胞が生まれる、②分裂した細胞がくっつく（クローン型）・飢えた細胞が集まる（集合型）、③捕食者に食べられにくい大きな塊が残る（Boraas et al. 1998; Herron et al. 2019）、④大きく血縁度の高い塊だけが生殖細胞と体細胞に分かれる、⑤その塊が単細胞の子を出して殖える「個体」になる、という順にたどれます。集合型の塊には裏切り者（赤い輪）が現れることも確かめられます。</p>
+<p class="ref">文献: Maynard Smith J, Szathmáry E (1995) The Major Transitions in Evolution ／ Michod RE (2007) PNAS 104:8613 ／ Grosberg RK, Strathmann RR (2007) Annu Rev Ecol Evol Syst 38:621 ／ Fisher RM, Cornwallis CK, West SA (2013) Curr Biol 23:1120 ／ Strassmann JE, Zhu Y, Queller DC (2000) Nature 408:965 ／ Margulis (Sagan) L (1967) J Theor Biol 14:255 ／ Lane N, Martin W (2010) Nature 467:929 ／ Imachi H et al. (2020) Nature 577:519 ／ Boraas ME, Seale DB, Boxhorn JE (1998) Evol Ecol 12:153 ／ Herron MD et al. (2019) Sci Rep 9:2328 ／ Ratcliff WC et al. (2012) PNAS 109:1595 ／ Sender R, Fuchs S, Milo R (2016) PLoS Biol 14:e1002533</p>`;
+
+// ---------- ループ ----------
+legend();reset();syncParams();
+let last=performance.now(),frame=0;
+function loop(now){const dt=Math.min(0.05,(now-last)/1000);last=now;frame++;
+  if(running){const n=+$('speed').value;for(let i=0;i<n;i++)CG.step(W);}
+  drawDish();
+  if(frame%6===0){renderStats();renderLog();if(W.births.length!==lastBirths){lastBirths=W.births.length;renderBirths();if(!selOrg&&W.births.length)pick(W.births[W.births.length-1]);}}
+  render3D(dt);
+  requestAnimationFrame(loop);}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

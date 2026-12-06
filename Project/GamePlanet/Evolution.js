@@ -103,8 +103,10 @@ function assign(o,parent,env,given){
 
 // ---- 見た目: 段階に合わせて CreatureEngine に渡す遺伝子（34遺伝子）を調整する ----
 const lo=(n,k,v)=>{if(n[k]>v)n[k]=v;},hi=(n,k,v)=>{if(n[k]<v)n[k]=v;};
-function phenotype(g,grade){
+// form: 体形の遺伝子（24〜33。CellGenesis で生まれた系統は、細胞の塊の形から測った値を受け継ぐ）
+function phenotype(g,grade,form){
   const n=Float32Array.from(CreatureEngine.padGenome(g));
+  if(form&&form.length>=10)for(let k=0;k<10;k++)n[24+k]=c01(+form[k]);
   if(grade==null)return n;
   // 多細胞の動物（段階3以上）は、遺伝子上は小さくても微生物の姿にはしない
   if(grade>=3&&!isPlant(g))hi(n,16,.32);
@@ -119,7 +121,12 @@ function phenotype(g,grade){
   n[30]=0;n[31]=0;                                                   // 角は多様化（段階9）まで出さない
   return n;
 }
-function build(g,grade){const m=CreatureEngine.build(phenotype(g,grade),{grade:grade==null?null:Math.min(grade,MAXG)});m.grade=grade;return m;}
+// cells: CellGenesis で生まれた系統の細胞の配置。単純な多細胞体のあいだ（段階2〜5）は、その細胞の塊の姿で描く
+function build(g,grade,form,cells){
+  let m;
+  if(cells&&cells.length>=2&&grade!=null&&grade>=2&&grade<=5)m=CreatureEngine.buildFromCells(phenotype(g,grade,form),cells);
+  else m=CreatureEngine.build(phenotype(g,grade,form),{grade:grade==null?null:Math.min(grade,MAXG)});
+  m.grade=grade;return m;}
 // 段階が上がるほどエネルギーの使い方がうまくなる（餌から得るエネルギーの倍率）
 //   真核化: ミトコンドリアで遺伝子あたりのエネルギーが桁違いに増えた（Lane & Martin 2010）。好気呼吸なので酸素が要る
 //   多細胞化以降: 分業・大きな体・効率のよい採餌（Grosberg & Strathmann 2007）
