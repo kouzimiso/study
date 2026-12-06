@@ -231,6 +231,20 @@ window.Genome = {
 </div>
 
 <div id="vlbl"></div>
+<!-- 地域・顕微鏡表示の速度（惑星表示とは別に持つ）と、インターバル表示（5分見せて暦を数年送る） -->
+<div id="loc-spd" style="display:none;position:fixed;left:8px;bottom:8px;z-index:11;background:rgba(0,0,0,.78);border:1px solid rgba(200,169,126,.25);border-radius:6px;padding:6px 8px;align-items:center;gap:8px;font-size:10px;color:#c8a97e">
+  <span>速度</span>
+  <input type="range" id="sl-loc" min="0" max="4" step="1" value="0" style="width:110px;accent-color:#ffaa44;height:4px">
+  <span id="sl-loc-lbl" style="color:#ffaa44;min-width:30px">×1</span>
+  <label style="display:flex;align-items:center;gap:3px;cursor:pointer" title="5分見せるごとに、暗転して暦を送る"><input type="checkbox" id="iv-on">インターバル</label>
+  <select id="iv-years" style="font-size:10px;background:#2a2218;color:#ffcc88;border:1px solid #806040;border-radius:4px">
+    <option value="1">1年</option><option value="2">2年</option><option value="4">4年</option><option value="8">8年</option><option value="16">16年</option>
+  </select>
+  <span id="iv-left" style="color:#806a50;min-width:60px"></span>
+</div>
+<div id="skip-ov" style="display:none;position:fixed;inset:0;z-index:50;background:#000;color:#c8a97e;align-items:center;justify-content:center;flex-direction:column;gap:10px;font-size:14px;text-align:center">
+  <div id="skip-txt"></div>
+</div>
 <div id="flash"></div>
 <div id="col-mode">🏴 設置場所をタップ<br><small>もう一度ボタンを押すとキャンセル</small></div>
 
@@ -301,6 +315,7 @@ window.Genome = {
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="Climate.js"></script>
 <script src="Terrain.js"></script>
+<script src="Ocean.js"></script>
 <script src="CreatureRig.js"></script>
 <script src="CreatureEngine.js"></script>
 <script src="Evolution.js"></script>
@@ -1355,7 +1370,16 @@ let O2        = 0.0;   // 大気酸素分圧 0..1（酸素革命で上昇）
 let globalCO2 = 0.95;  // CO2分圧 0..1（光合成で減少）
 let globalCH4 = 0.55;  // CH4分圧 0..1（酸素革命で酸化・減少）
 let photoBiomass = 0;  // このフレームの光合成量の合計（O2生成の駆動力）
-let photoProd = 0;     // 光合成の生産力（ならした値）
+let photoProd = 0;     // 光合成の生産力（微生物の密度場 + 個体。ならした値）
+let landShare = 0;     // 陸（海面より上）の面積の割合
+let seaAlgae = 0;      // 多細胞の藻類の広がり（0〜1。酸素の上限を上げる）
+let photoInd = 0;      // うち個体のぶん（ならした値）
+let seaLevelM = 0;     // 海面の高さ（現在の氷の量のときを0とした m。氷床が増えると下がる）
+let oxic = false;      // 大酸化が済んだか（酸素のある大気に切り替わったか）
+let lifeYears = 0;     // 海に微生物がいた年数の合計（酸素発生型光合成が現れるまでの待ち時間）
+let photoFrac = 0;     // 微生物のうち酸素発生型光合成をするものの割合 0..1（シアノバクテリアの広がり）
+let landPlants = 0;    // 陸上植物の広がり 0..1（段階7以上の植物がいると増える）
+let microCover = 0, landCover = 0;   // 光の届く水域の微生物量（全球平均）、陸の生物の被覆（陸の平均）
 let peakCluster  = 0;  // これまでの最大クラスターサイズ
 
 // ---- View state ----
@@ -1415,7 +1439,10 @@ function genTerrain(){
   const aN=Math.max(0,Math.min(1,simY/4.6e9)),cool=1-aN,so=TG.seedOff,CS=Climate.S,RAWH=TG.RAWH,BFM=TG.BFM;
   TG.raw(aN);
   // 海面: 水の量は一定。地形の起伏が小さい昔は同じ水で広く覆われる。陸の氷床に水が取られると下がる
-  const sL=OCEAN_VOL<=0?-2:TG.levelFor(OCEAN_VOL*(1-.25*landIce));
+  // 氷床が増えると、そのぶんの水が海から取られて海面が下がる。現在の氷（ゲーム内では陸の氷が全球の約4.8%）で海の水の1.8%（海面66mぶん）、
+  // その2.7倍の氷で5%（最終氷期。現在より約120m低い）、氷がなければ現在より約65m高い。全球凍結では海氷が主なので、取る水は8%まで
+  const sL=OCEAN_VOL<=0?-2:TG.levelFor(OCEAN_VOL*(1-Math.min(.08,ICE_WATER*landIce)));
+  seaLevelM=OCEAN_VOL<=0?0:(sL-TG.levelFor(OCEAN_VOL*(1-.018)))*UNIT_M;
   let totA=0,seaA=0,landA=0,bioS=0,iceA=0;
   for(let j=0;j<N;j++){const sinL=Math.sin((.5-(j+.5)/N)*Math.PI),s2=sinL*sinL,wt=tileW(j);
    for(let i=0;i<N;i++){
@@ -1448,10 +1475,20 @@ function genTerrain(){
     PM[idx]=Math.max(0,Math.min(1, (isC?.4:0) + (HM[idx]>.1&&HM[idx]<.5?.25:0) + PM[idx]*.5));
   }}
   nmFresh=false;
-  oceanFrac=seaA/totA;landFrac=landA/totA;landBio=landA>0?bioS/landA:0;landIce=iceA/totA;
+  oceanFrac=seaA/totA;landFrac=landA/totA;landIce=iceA/totA;   // landBio は updateChemistry が決める
 }
 // 惑星を作り直す（開始・リセット時）
-function initWorld(){Climate.reset(PLANET,simY);TG=TerrainGen.create({N,seed:PLANET.seed,ocean:PLANET.ocean});OCEAN_VOL=TG.VOL;nmFresh=true;genTerrain();climFlags.ocean=climFlags.snow=false;}
+const PHOTO_K=.66;   // 微生物の密度場から酸素の生産力への換算
+// 酸素発生型光合成が海に広がり始めるまでの、生命の誕生からの年数。地球（生命 約45億年前）で約24.5億年前に始まり、約1億年で広がる。
+// 大酸化の時期はこの広がりが決める: 還元物質の消費は広がりの途中（3〜7割）で追い越されるように置いてあるので、
+// 微生物の量が回ごとに2倍違っても、大酸化は1億年ほどの幅に収まる。以前は10億年後から2億年かけて広がり、生産と消費が
+// どちらもゆっくり下がりながら浅い角度で交わっていたので、時期が回ごとに23〜18億年前とばらついた
+// （酸素発生型光合成の起源が大酸化の直前だったとする説: Ward, Kirschvink & Fischer 2016）
+const PHOTO_ONSET=2.05e9;
+const O2_SINK=.108;   // 火山ガスなど還元物質による酸素の消費（火山活動に比例）
+const PROD_REF=.17;   // 現在の地球の海の生産力（photoProd の密度場のぶん）。Ocean.js へ渡すときの基準
+const ICE_WATER=.375,UNIT_M=10000;   // 陸の氷が占める面積1あたり海から取る水の割合、高さ1あたりの m
+function initWorld(){lifeYears=photoFrac=landPlants=seaAlgae=photoInd=0;oxic=false;Ocean.reset();climFlags.anox=true;Climate.reset(PLANET,simY);TG=TerrainGen.create({N,seed:PLANET.seed,ocean:PLANET.ocean});OCEAN_VOL=TG.VOL;nmFresh=true;genTerrain();climFlags.ocean=climFlags.snow=false;}
 
 const NM_RECOVER=.1;   // 栄養が供給源の値へ戻る速さ（1/秒）。約10秒で回復
 function simMicrobes(dt){
@@ -1498,16 +1535,22 @@ Life.onEvent=(cat,data)=>logEvent(cat,data);
 // ---- Organisms ----
 let organisms=[];
 let selOrg=null;
+// 死因の集計（診断用）。キーは「死因|進化段階」。寿命・餓死は simOrgs が、捕食などは _cause が決める
+const deathStats={};
+function noteDeath(d,cause){const k=(d._cause||cause)+'|'+(d.grade||0);deathStats[k]=(deathStats[k]||0)+1;}
 
 function spawnOrg(u,v,pA,pB,ov){
   if(organisms.length>=MAXO)return null;
   const ti=Math.floor(u*N)%N,tj=Math.floor(v*N)%N,idx=tj*N+ti;
   const g=mkGenome(pA,pB,ov,VR[idx]>.5?.12:.07);
+  // 真核生物より上では、子が親と違う界（動物↔植物）になることはない（変異でそうなったら親の遺伝子に戻す）
+  // 判定は段階の上限をかけた後の遺伝子で行う（上限で遺伝子が削られて界が変わることがある）
+  if(pA&&!ov&&pA.grade>=1&&(trophic(Evo.constrain(Float32Array.from(g),pA.grade))==='plant')!==(trophic(pA.g)==='plant'))for(let i=0;i<GC;i++)g[i]=pA.g[i];
   const rs=rStage(g);
   const o={id:++orgId,g,u,v,e:.6+Math.random()*.3,age:0,gen:pA?(pA.gen||0)+1:0,alive:true,st:rs.st,gt:rs.gt,rt:0,stage:'adult',dev:1};   // 繁殖で生まれる場合は Life.birth が卵/幼体に設定し直す
   // 進化段階: 親から受け継ぎ、条件（酸素・遺伝子・陸/水）がそろえば一段進む。自然発生は原核生物(0)から。
   // 散布・移住で運ばれた系統は元の段階（不明なら世界で到達済みの最高段階）。段階の上限を超える遺伝子は持てない
-  Evo.assign(o,pA,{O2,landPlants:Evo.world.landPlants,onLand:WM[idx]<.5,simY},ov?(ov._grade!=null?ov._grade:Evo.world.max):0);
+  Evo.assign(o,pA,{O2,landPlants:Evo.world.landPlants,onLand:onLandFor(o,idx),simY},ov?(ov._grade!=null?ov._grade:Evo.world.max):0);
   // 多細胞系統の継承: 世代ごとに細胞数が増えうるが O2拡散限界/循環系で上限が決まる（MultiScale）
   const mcP=pA&&pA.mc?pA:(pB&&pB.mc?pB:null);
   if(mcP&&typeof MultiScale!=='undefined'){o.mc=MultiScale.inherit(mcP.mc,g);o.multicell=o.mc.cells;}
@@ -1518,19 +1561,40 @@ function spawnOrg(u,v,pA,pB,ov){
 // ふつうの遺伝子で 10〜30℃、耐熱と化学合成が最大で 120℃（知られている生命の上限は 122℃: Takai et al. 2008）
 function thermo(g){return{tP:-20+g[18]*g[18]*120+g[14]*g[14]*20-g[19]*g[19]*20,tW:26+g[18]*8+g[19]*18};}
 
+// 系統の時計: 画面の個体は系統の代表なので、暦が大きく進む間に、その系統の遺伝子と進化段階も進む。
+// 誕生のときの変異・段階の前進（実時間）だけでは、早送りの速さで進化の時期が変わってしまう（1億年あたりの誕生回数が違う）。
+// 暦の年数に対する確率にすることで、再生速度によらず同じ時代に同じ段階が現れる。地域表示（1秒=1〜16秒）ではほぼ働かない
+//   ・変異: 系統の代表は LINEAGE_MUT 年に1回ほど変異を受ける
+//   ・新しい段階（その界でまだ誰も達していない段階）: 条件のそろった個体がいる間だけ進み具合がたまり、Evolution.js の wait 年で1個体が進む
+//   ・すでに誰かが達した段階: 条件のそろった個体は LINEAGE_ADV 年ほどで追いつく（新しい体制が広がる）
+const LINEAGE_MUT=3e7, LINEAGE_ADV=3e7;
+// 「陸にいる」の判定。植物（海藻）は、星に陸があればよいことにする: 画面の個体は拠点のまわりの代表で、海岸にたまたま
+// 1体もいないことが多い。実際の藻類はどの海岸にもいて、そこから陸へ上がった
+function onLandFor(o,ix){return WM[ix]<.5||(trophic(o.g)==='plant'&&landShare>.01);}
+// 陸に上がった植物の系統の代表を、氷のない水辺の陸へ移す
+function toShore(o){
+  for(let t=0;t<400;t++){const i=Math.floor(Math.random()*N),j=Math.floor(Math.random()*N),k=j*N+i;
+    if(WM[k]>=.5||HM[k]<0||ICE[k]>.3||TM[k]<2||TM[k]>40)continue;
+    let wet=false;for(let a=-2;a<=2&&!wet;a++)for(let b=-2;b<=2;b++){if(WM[Math.max(0,Math.min(N-1,j+b))*N+(i+a+N)%N]>.5){wet=true;break;}}
+    if(!wet)continue;
+    o.u=(i+.5)/N;o.v=(j+.5)/N;return true;}
+  return false;}
+const AGE_UNIT=20;   // 寿命の単位（秒）。traits().life（1〜6）× これが実時間の寿命
 function simOrgs(dt){
   const cool=Math.max(0,Math.min(1,1-simY/4.6e9));
   // 単細胞〜群体（進化段階2まで）は個体数上限の6割までしか増えない（多細胞の系統が増える余地を残す。
   // 表示上の個体数の上限のための措置で、実際の微生物は桁違いに多い）
   // 植物も上限の35%まで（動物の系統が進化する余地を残す）
-  let lowN=0,plantN=0;organisms.forEach(o=>{if(o.grade<=2)lowN++;else if(trophic(o.g)==='plant')plantN++;});
+  // 6割の内訳は、光合成をするもの35%・しないもの（動物の祖先）25%。分けないと、餌に困らない藻類が枠を使い切り、
+  // 動物の祖先は分裂できず、進化段階も上がらない（段階は誕生のときにしか進まない）
+  let lowN=0,lowP=0,plantN=0;organisms.forEach(o=>{const pl=trophic(o.g)==='plant';if(o.grade<=2){lowN++;if(pl)lowP++;}else if(pl)plantN++;});
   // 個体数が上限に達しているときは、より進化段階の高い系統の子が、下位段階の個体の枠を引き継ぐ
   // （上限のための措置。これがないと新しい段階の系統が殖える余地がなく、進化が止まる）
   let pend=0;
   const isPl=o=>trophic(o.g)==='plant';
   // 種類ごとの枠（微生物6割・植物35%）に空きがあるか
-  const kindRoom=o=>!(o.grade<=2&&lowN>=MAXO*.6)&&!(o.grade>2&&isPl(o)&&plantN>=MAXO*.35);
-  const counted=o=>{if(o.grade<=2)lowN++;else if(isPl(o))plantN++;};
+  const kindRoom=o=>{const pl=isPl(o);if(o.grade<=2)return pl?lowP<MAXO*.35:lowN-lowP<MAXO*.25;return !(pl&&plantN>=MAXO*.35);};
+  const counted=o=>{const pl=isPl(o);if(o.grade<=2){lowN++;if(pl)lowP++;}else if(pl)plantN++;};
   const roomFor=o=>{if(!kindRoom(o))return false;if(organisms.length-pend<MAXO*.95)return true;if(organisms.length>=MAXO-1)return false;
     // 生産者（植物・微生物）が最低限の割合を下回ったら、動物の枠を取り戻す（生態系の土台を保つ）
     if((isPl(o)&&o.grade>2&&plantN<MAXO*.25)||(o.grade<=2&&lowN<MAXO*.15)){
@@ -1542,16 +1606,38 @@ function simOrgs(dt){
     for(let k=0;k<12;k++){const q=organisms[Math.floor(Math.random()*organisms.length)];
       if(!q||!q.alive||q===o||(q.grade||0)>=o.grade||q.stage==='egg'||(trophic(q.g)==='plant')!==pl)continue;
       if(q.grade<=2&&lowN<=MAXO*.2)continue;
-      q.alive=false;q._cause='より複雑な生物に置き換わる';pend++;if(q.grade<=2)lowN--;return true;}
+      q.alive=false;q._cause='より複雑な生物に置き換わる';pend++;if(q.grade<=2){lowN--;if(pl)lowP--;}return true;}
     return false;};
   const rem=[];
+  const dYs=dt*curSpeed(),pLinMut=1-Math.exp(-dYs/LINEAGE_MUT),pLinAdv=1-Math.exp(-dYs/LINEAGE_ADV);   // この刻みで進む暦の年数と、系統の時計の確率
+  if(dYs>0){
+    const cand={a:[],p:[]},top={a:-1,p:-1};
+    organisms.forEach(o=>{if(!o.alive||o.stage!=='adult'||!Evo.isNovel(o.grade,o.g))return;
+      const k=isPl(o)&&o.grade>=1?'p':isPl(o)?(Evo.world.firstPlant[1]?'x':'p'):'a';if(k==='x')return;
+      const ix=(Math.floor(o.v*N)%N)*N+Math.floor(o.u*N)%N;
+      if(!Evo.canAdvance(o.grade,o.g,{O2,landPlants:Evo.world.landPlants,onLand:onLandFor(o,ix)}))return;
+      if(o.grade>top[k]){top[k]=o.grade;cand[k].length=0;}
+      if(o.grade===top[k])cand[k].push(o);});
+    for(const k of ['a','p']){const c=cand[k];if(!c.length)continue;
+      const o=c[Math.floor(Math.random()*c.length)];
+      Evo.world.prog[k]+=dYs/Evo.waitFor(o.grade,o.g);
+      if(Evo.world.prog[k]>=1){Evo.world.prog[k]=0;o.grade=Evo.nextGrade(o.grade,o.g);Evo.constrain(o.g,o.grade);Evo.record(o,o.grade,simY);if(k==='p'&&o.grade>=7)toShore(o);}}
+  }
   organisms.forEach((o,oi)=>{
     if(!o.alive)return;
     const tr=traits(o.g);
-    o.age+=dt*effectiveSpeed(simY, playerSpeed)*0.000001;
-    if(o.age>tr.life*Life.lifeFactor(o.g)){rem.push(oi);return;}   // 多産ほど短命（繁殖のコスト）
+    // 年齢は生物の時間（実時間）で進む。暦の速さに比例させると、早送りでは生まれてすぐ寿命が来て系統が続かない。
+    // 画面の個体は系統の代表で、一生は実時間で数十秒〜2分（life 1〜6 × AGE_UNIT 秒）
+    o.age+=dt/AGE_UNIT;
+    if(o.age>tr.life*Life.lifeFactor(o.g)){o._cause='寿命';rem.push(oi);return;}   // 多産ほど短命（繁殖のコスト）
     const ti=Math.floor(o.u*N)%N,tj=Math.floor(o.v*N)%N,idx=tj*N+ti;
     const nu=NM[idx],w=WM[idx],vo=VM[idx],or2=OM[idx],mb=MB[idx],fg=FG[idx],vr=VR[idx];
+    if(o.stage==='adult'&&pLinMut>1e-6){
+      // 真核生物より上では、動物の系統が植物に（その逆も）変わることはない
+      if(Math.random()<pLinMut){const ng=Evo.constrain(Evo.toward(Genome.mutate(o.g,0.07,0.22),o.grade),o.grade);if(o.grade<1||(trophic(ng)==='plant')===isPl(o))for(let i=0;i<GC;i++)o.g[i]=ng[i];}
+      if(Math.random()<pLinAdv&&!Evo.isNovel(o.grade,o.g)&&Evo.canAdvance(o.grade,o.g,{O2,landPlants:Evo.world.landPlants,onLand:onLandFor(o,idx)})){
+        const g0=o.grade;o.grade=Evo.nextGrade(o.grade,o.g);Evo.constrain(o.g,o.grade);Evo.record(o,o.grade,simY);if(g0<7&&o.grade>=7&&isPl(o))toShore(o);}
+    }
     // ---- v18 発生・成長（卵/種子 → 幼体 → 成体） ----
     {const th=thermo(o.g),dT=(TM[idx]-th.tP)/th.tW;
      if(!Life.develop(o,dt,tr,{water:w,nu,heat:1-Math.exp(-dT*dT*.85)})){o._cause=o.stage==='egg'?'卵の死':'幼体の死';rem.push(oi);return;}}
@@ -1592,6 +1678,7 @@ function simOrgs(dt){
     Life.crowding(o,organisms,dt);eg*=Life.foodFactor(o);
     if(Math.random()<Life.diseaseRate(o)*dt){o._cause='病気（過密）';rem.push(oi);return;}
     eg*=(.45+.55*gm);                                 // 幼体は口も消化管も小さい
+    if(Ocean.S.anoxic&&o.grade>=3&&tc!=='plant'&&DEP[idx]>.45)eg*=.35;   // 深層が無酸素のとき、深い海では酸素を使う動物は息ができない
     eg*=Evo.efficiency(o.grade,O2);                    // 進化段階が上がるほど効率よくエネルギーを得る（真核化・多細胞化）
     o.e+=eg*dt;
     const sz=o.g[16];
@@ -1658,10 +1745,11 @@ function simOrgs(dt){
     const d=organisms[i];const di=Math.floor(d.u*N)%N,dj=Math.floor(d.v*N)%N,didx=dj*N+di;
     const bio=d.e*.5;OM[didx]=Math.min(1,OM[didx]+bio*.4);MB[didx]=Math.min(1,MB[didx]+bio*.3);FG[didx]=Math.min(1,FG[didx]+bio*.2);
     for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const ni=(di+a+N)%N,nj=Math.max(0,Math.min(N-1,dj+b));OM[nj*N+ni]=Math.min(1,OM[nj*N+ni]+bio*.07);MB[nj*N+ni]=Math.min(1,MB[nj*N+ni]+bio*.05);}
+    noteDeath(d,'餓死');
     if(selOrg===d)selOrg=null;d.alive=false;organisms.splice(i,1);
   });
   // 捕食で死んだ個体（他個体の処理中に alive=false になったもの）を除去
-  if(organisms.some(o=>!o.alive)){organisms=organisms.filter(o=>{if(o.alive)return true;if(selOrg===o)selOrg=null;return false;});}
+  if(organisms.some(o=>!o.alive)){organisms=organisms.filter(o=>{if(o.alive)return true;noteDeath(o,'捕食');if(selOrg===o)selOrg=null;return false;});}
   if(organisms.length===0||Math.random()<.12)tryAbio();
   // 微生物（生態系の土台）が減りすぎたら、噴出孔や微生物マットから補充する（実際の微生物は桁違いに多い）
   if(lowN<MAXO*.08&&oceanFrac>.01&&organisms.length<MAXO-2&&Math.random()<.15){const c=colonies.length?colonies[Math.floor(Math.random()*colonies.length)]:findBest();
@@ -1745,21 +1833,57 @@ function updateChemistry(dt,effSpd){
   //   光合成でできた酸素は、まず火山ガスや海の鉄などの還元物質に使われる。
   //   光合成の生産力が還元物質の供給（昔ほど多い）を上回って初めて大気にたまる → 大酸化イベント
   //   （Catling & Claire 2005 の考え方）。上限は約27%（酸素が濃いほど山火事が植生を焼く: Lenton & Watson 2000）
-  const prod=dt>0?photoBiomass/(dt*MAXO):0;photoBiomass=0;      // 光合成の生産力（1個体あたり平均×個体の割合）
-  photoProd+=(prod-photoProd)*.05;
-  const o2x=1.6*photoProd-.11*Climate.S.outgas*Climate.S.outgas;                  // 生産 − 還元物質の消費
-  const o2eq=Math.max(.002*photoProd,o2x>0?.27*(1-Math.exp(-o2x/.2)):0);     // 増えるほど山火事で頭打ちになる
-  O2+=(o2eq-O2)*(1-Math.exp(-effSpd*dt/2e7));                   // 約2千万年かけてつり合いに近づく
+  const prod=dt>0?photoBiomass/(dt*MAXO):0;photoBiomass=0;      // 個体の光合成（1個体あたり平均×個体の割合）
+  photoInd+=(prod-photoInd)*.05;
+  // 酸素の大半は、個体ではなく海の微生物（密度場 MB）が作る。個体は最大250体なので、それだけでは大酸化が20億年遅れた
+  //   ・酸素発生型光合成（シアノバクテリア）は、生命が現れてから約10億年後に現れ、約2億年で海に広がる
+  //     （地球では約30〜27億年前: Planavsky et al. 2014 ほか）
+  //   ・生産力は「光の届く水域の微生物量 × 光」。氷の下では光が届かない
+  const dY=effSpd*dt;let cov=0,tot=0,lc=0,la=0;
+  for(let j=0;j<N;j++){const w=tileW(j);for(let i=0;i<N;i++){const k=j*N+i;tot+=w;
+    if(WM[k]>.5)cov+=MB[k]*(1-ICE[k]*.85)*w;
+    else if(HM[k]>=0){la+=w;lc+=Math.min(1,MB[k]+FG[k])*(1-ICE[k])*w;}}}
+  microCover=cov/tot;landCover=la>0?lc/la:0;landShare=la/tot;
+  if(microCover>.02)lifeYears+=dY;
+  if(lifeYears>PHOTO_ONSET)photoFrac+=(1-photoFrac)*(1-Math.exp(-dY/1e8));
+  const prodSea=PHOTO_K*photoFrac*microCover*Climate.light()/1.08*Ocean.limit();   // 光と微生物の量で決まる生産に、リンで上限をかける
+  photoProd=.2*photoInd+prodSea;   // 個体のぶんは小さい（プレイヤーが光合成生物を増やせば少し早まる）
+  // 陸の生物が風化を強める度合い。陸上植物が現れるまでは微生物の薄い膜だけ（酸素が増えると少し厚くなる）。
+  // 以前は陸の微生物・菌類の密度をそのまま渡していて、42億年前から飽和し、CO2 を下げすぎていた
+  const hasPlants=organisms.some(o=>o.alive&&o.grade>=7&&trophic(o.g)==='plant');
+  landPlants+=((hasPlants?1:0)-landPlants)*(1-Math.exp(-dY/3e7));
+  // 多細胞の藻類（植物の段階3以上）。細胞が大きく沈みやすいので、有機物が深くまで運ばれて埋まり、酸素が残りやすくなる（Lenton et al. 2014）
+  const hasAlgae=hasPlants||organisms.some(o=>o.alive&&o.grade>=3&&trophic(o.g)==='plant');
+  seaAlgae+=((hasAlgae?1:0)-seaAlgae)*(1-Math.exp(-dY/2e7));
+  // 酸素の上限は2段。大酸化のあとは約3%（原生代）、多細胞の藻類が広がると約10%、陸上植物が広がると約27%
+  const o2cap=.03+.07*seaAlgae+.17*landPlants;
+  landBio=landCover*(.02+.06*Math.min(1,O2/.01)+.25*landPlants);
+  const o2x=1.6*photoProd-O2_SINK*Climate.S.outgas;                              // 生産 − 還元物質の消費（火山ガスの量に比例）
+  const o2eq=Math.max(.0002*photoProd,o2x>0?o2cap*(1-Math.exp(-o2x/.2)):0);     // 増えるほど山火事で頭打ちになる
+  // 大気の酸素には2つの安定な状態がある（ごく微量か、1%以上か）。生産が消費を上回ると、オゾン層ができて酸素が壊れにくくなり、
+  // 数十万年で1%ほどまで一気に増える（Goldblatt, Lenton & Watson 2006）。そこから先は約2千万年かけてつり合いに近づく
+  // 一度酸素のある状態になると、生産が落ちても（全球凍結で海が氷に閉ざされても）1%を下回らない。
+  // 戻るには生産がはるかに小さくならなければならない（履歴効果）。これがないと、凍結→酸素が消える→CH4 が戻って解ける→また凍る、を繰り返した
+  if(o2x>0&&O2<.01)O2+=(.01-O2)*(1-Math.exp(-effSpd*dt/3e5));
+  if(O2>=.005)oxic=true;
+  O2+=(Math.max(o2eq,oxic?.01:0)-O2)*(1-Math.exp(-effSpd*dt/2e7));
   // CH4は酸素で酸化され減少。CO2は火山の放出と岩石の風化の収支で決まる（Climate.js）
-  globalCH4=Math.max(0.02,0.55*(1-O2*1.4));
+  // CH4 は酸素が大気の0.5%ほどになると急に壊れる（以前の式は酸素25%でも0.36までしか下がらず、大酸化後も温室効果が残った）
+  globalCH4=Math.max(0.02,0.55*Math.exp(-O2/.002));
   Climate.step(effSpd*dt,simY,{landFrac,landBio,ch4:globalCH4});
   globalCO2=Climate.co2Game();
+  // 海のリンと深層の酸素（Ocean.js）
+  Ocean.step(dY,{weatherLand:Climate.S.weatherLand,prod:prodSea/PROD_REF,o2:O2,T:Climate.S.T,D:Climate.S.D,oxic,frozen:Climate.S.snowball});
+  if(Ocean.S.anoxic!==climFlags.anox){climFlags.anox=Ocean.S.anoxic;
+    if(!Climate.S.snowball)   // 全球凍結の前後は深層の酸素が行き来するので、知らせるのは凍結していないときだけ
+    flash(climFlags.anox?'🌑 海洋無酸素事変\n深い海から酸素が消えた':'🌊 深い海に酸素が届いた\n深海まで動物が住めるようになった');
+    logEvent('CLIMATE',{event:climFlags.anox?'海洋無酸素':'深海の酸素化',simY:Math.round(simY),O2:+(O2*100).toFixed(1),T:Math.round(Climate.S.T)});}
   // 気候の節目を知らせる
   if(!climFlags.ocean&&oceanFrac>.05){climFlags.ocean=true;flash('🌊 海の誕生\n地表が冷え、雨が降り続いて海ができた');logEvent('CLIMATE',{event:'海の誕生',simY:Math.round(simY),T:Math.round(Climate.S.T)});}
   else if(climFlags.ocean&&oceanFrac<.005&&OCEAN_VOL>0){climFlags.ocean=false;flash('♨ 海の蒸発\n暑すぎて海が干上がった');logEvent('CLIMATE',{event:'海の蒸発',simY:Math.round(simY),T:Math.round(Climate.S.T)});}
   if(Climate.S.snowball!==climFlags.snow){climFlags.snow=Climate.S.snowball;flash(climFlags.snow?'❄ 全球凍結\n氷が赤道まで達した':'☀ 全球凍結の終わり\n火山のCO2がたまり、氷が解けた');logEvent('CLIMATE',{event:climFlags.snow?'全球凍結':'解氷',simY:Math.round(simY),CO2:Climate.co2Label()});}
 }
-const climFlags={ocean:false,snow:false};
+const climFlags={ocean:false,snow:false,anox:true};
 
 // ---- Colonies ----
 let colonies=[];
@@ -1786,7 +1910,7 @@ function simColonies(dt){
     organisms.forEach(o=>{if(col.orgs.includes(o))return;const du=o.u-col.u,dv=o.v-col.v;if(du*du+dv*dv<.015&&col.orgs.length<40)col.orgs.push(o);});
     const gp=col.orgs.slice(0,20).map(o=>Object.assign(Array.from(o.g),{_grade:o.grade}));   // 系統の進化段階も一緒に運ぶ
     col.sT+=dt;if(col.sT>3){col.sT=0;spreadCol(col,gp);}
-    col.nsT+=dt;if(col.nsT>6&&!pendingNS){col.nsT=0;checkNS(col,gp);}
+    col.nsT+=dt;if(col.nsT>6&&!pendingNS&&jumpSteps<=0){col.nsT=0;checkNS(col,gp);}   // 暦送りの暗転中は「新種発見」を出さない（暗転の上に窓が出るため。明けてから判定する）
   });
 }
 // ================================================================
@@ -2761,7 +2885,7 @@ function simMV2D(dt){
   const ti=Math.floor(microU*N)%N,tj=Math.floor(microV*N)%N,idx=tj*N+ti;
   const mb=MB[idx],fg=FG[idx],nu=NM[idx],h2s=H2SM[idx],ch4=CH4M[idx];
   const co2=CO2M[idx],light=Climate.light();
-  const tScale=Math.max(.1,Math.min(playerSpeed,100));
+  const tScale=1;   // 早送りは loop() が dt に掛けて渡す
 
   mvOrgs.forEach((o,oi)=>{
     if(!o.alive)return;
@@ -3167,7 +3291,7 @@ function drawMicro2D(){
 // ================================================================
 let rvPitch=0.62, rvDist=650, mvYaw=0.4, mvPitch=0.9, rvLastT=performance.now(), mvLastT=performance.now();
 const HAS3D=()=>typeof THREE!=='undefined'&&typeof Region3D!=='undefined';
-function mvTimeMul(){return Math.max(1,Math.min(8,Math.log10(playerSpeed+1)*1.5));}
+function mvTimeMul(){return 1;}   // 早送りは loop() が dt に掛けて渡す（地域・顕微鏡表示の速度）
 
 function drawRegion(){
   if(!focusCol)return;
@@ -3266,6 +3390,7 @@ function setView(v){
   document.getElementById('rv-bar').classList.toggle('show',v===V_REGION);
   document.getElementById('mv-bar').classList.toggle('show',v===V_MICRO);
   document.getElementById('btm').style.display=v===V_PLANET?'block':'none';
+  document.getElementById('loc-spd').style.display=v===V_PLANET?'none':'flex';
   document.getElementById('dp').style.display='none';
   document.getElementById('dp').classList.remove('show');
   document.getElementById('b-dp').classList.remove('on');
@@ -3324,19 +3449,15 @@ function fireEvent(id, title, desc) {
   flash('🌟 ' + title + '\n' + desc);
 }
 
-// 各イベントの「発火するsimY範囲」を明確に定義
-// simY（何年前か）が範囲内に入ったとき一度だけ発火
+// 出来事の通知。年代では決めず、その星で実際に起きたときに一度だけ出す（仮想の星でも意味が通るように）。
+// 進化段階の到達（真核生物・多細胞・カンブリア型・陸上動物など）は Evo.onAdvance が別に知らせる。
+// 年代だけで出していた「恐竜と花の時代」「哺乳類の台頭・人類」「人類文明の黎明」は取りやめた
 const ERA_EVENTS = [
   // id, maxY（これより過去では発火しない）, minY（これより新しくなったら発火）, 条件fn
-  {id:'chemo',   min:3.8e9, max:4.5e9, title:'化学合成細菌の誕生',      desc:'熱水噴出孔にて',      cond: ()=> organisms.some(o=>o.g[14]>.6)},
-  {id:'photo',   min:2.7e9, max:3.8e9, title:'光合成の発生',            desc:'太陽エネルギーの利用', cond: ()=> organisms.some(o=>o.g[13]>.6)},
-  {id:'oxygen',  min:0.6e9, max:3.5e9, title:'大酸素化イベント',         desc:'大気に酸素が満ちる',   cond: ()=> O2 > 0.15},
-  {id:'eukaryote',min:1.5e9,max:2.5e9, title:'真核生物・多細胞化',       desc:'細胞の協調',           cond: ()=> peakCluster >= 4},
-  {id:'cambrian', min:480e6, max:545e6, title:'カンブリア爆発',           desc:'生物多様性の急増',     cond: ()=> organisms.length > 30},
-  {id:'land',     min:350e6, max:450e6, title:'生命の陸上進出',           desc:'水を離れる',           cond: ()=> organisms.some(o=>{const i=Math.floor(o.u*N)%N,j=Math.floor(o.v*N)%N;return WM[j*N+i]<.5&&o.g[20]<.4;})},
-  {id:'mesozoic', min:200e6, max:252e6, title:'恐竜と花の時代',           desc:'中生代',               cond: ()=> true},
-  {id:'human',    min:0,     max:2e6,   title:'哺乳類の台頭・人類',       desc:'新生代末期',           cond: ()=> true},
-  {id:'future1',  min:-1e6,  max:0,     title:'人類文明の黎明',           desc:'未来が始まる',         cond: ()=> simY < 0},
+  {id:'chemo',   min:-Infinity, max:Infinity, title:'化学合成細菌の誕生',      desc:'熱水噴出孔にて',      cond: ()=> organisms.some(o=>o.g[14]>.6)},
+  {id:'photo',   min:-Infinity, max:Infinity, title:'光合成の発生',            desc:'太陽エネルギーの利用', cond: ()=> organisms.some(o=>o.g[13]>.6)},
+  {id:'oxygen',  min:-Infinity, max:Infinity, title:'大酸化イベント',           desc:'大気に酸素がたまり始めた', cond: ()=> O2 >= 0.01},
+  {id:'land',     min:-Infinity, max:Infinity, title:'生命の陸上進出',           desc:'水を離れる',           cond: ()=> organisms.some(o=>{const i=Math.floor(o.u*N)%N,j=Math.floor(o.v*N)%N;return WM[j*N+i]<.5&&o.g[20]<.4;})},
 ];
 
 function checkEraEvents() {
@@ -3354,14 +3475,14 @@ function updHUD(){
   const aN = Math.max(0, simY)/4.6e9, cool = 1-aN;
   const ep = getEpoch(simY);
   document.getElementById('ep').textContent=ep+(timeFrozen?' ⏸憑依':'');
-  document.getElementById('yr').textContent=formatClock(effectiveSpeed(simY, playerSpeed))+'  ('+fmtY(simY)+')';
-  document.getElementById('tp').textContent=Climate.S.T.toFixed(0)+'°C'+(Climate.S.ice>.2?'❄':'')+' 海'+(oceanFrac*100).toFixed(0)+'% CO₂'+Climate.co2Label()+' O₂'+(O2*100).toFixed(0)+'%'+(peakCluster>1?' 🔗'+peakCluster:'');
+  document.getElementById('yr').textContent=formatClock(curSpeed())+'  ('+fmtY(simY)+')';
+  document.getElementById('tp').textContent=Climate.S.T.toFixed(0)+'°C'+(Climate.S.ice>.2?'❄':'')+' 海'+(oceanFrac*100).toFixed(0)+'% CO₂'+Climate.co2Label()+' O₂'+(O2*100).toFixed(0)+'%'+(oceanFrac>.01?' 深海'+(Ocean.S.anoxic?'無酸素':'O₂'+Math.round(Ocean.S.deepO2*100)+'%')+' 海面'+(seaLevelM>=0?'+':'')+Math.round(seaLevelM)+'m':'')+(peakCluster>1?' 🔗'+peakCluster:'');
   document.getElementById('hc').textContent=organisms.length+'/'+colonies.length+'拠点';
   let totalMB=0;for(let i=0;i<N*N;i++)totalMB+=MB[i];
   document.getElementById('hm').textContent=(totalMB/(N*N)*100).toFixed(1)+'%';
   let np=0,nh=0,nc=0;organisms.forEach(o=>{const t=trophic(o.g);if(t==='plant')np++;else if(t==='carnivore')nc++;else nh++;});
   document.getElementById('he').textContent='🌿'+np+' 🦌'+nh+' 🦁'+nc;
-  const effS = effectiveSpeed(simY, playerSpeed);
+  const effS = curSpeed();
   // 速度表示: 年/秒 + リアル時間で完走予測
   let ssStr;
   if(effS>=1e9)       ssStr=(effS/1e9).toFixed(1)+'B年/秒';
@@ -3504,7 +3625,7 @@ document.getElementById('b-play').addEventListener('click',()=>{paused=false;doc
 document.getElementById('b-layer').addEventListener('click',()=>{layer=(layer+1)%5;terrainTextureDirty=true;document.getElementById('b-layer').textContent=['地形','温度','微生物','化学','酸素'][layer];});
 document.getElementById('b-reset').addEventListener('click',()=>{
   Evo.reset();Disturb.reset();
-  simY=4.6e9;clkY=4600000000;clkF=0;futureY=0;realtimeMode=false;firedEvents.clear();timeFrozen=false;possessed=null;paused=true;playerSpeed=SPD_VALS[4];organisms.length=0;colonies.length=0;selOrg=null;CP=200;genMax=0;orgId=0;colId=0;knownSp.length=0;pendingNS=null;colonyMode=false;focusCol=null;
+  simY=4.6e9;clkY=4600000000;clkF=0;futureY=0;realtimeMode=false;jumpSteps=0;ivT=0;document.getElementById('skip-ov').style.display='none';firedEvents.clear();timeFrozen=false;possessed=null;paused=true;playerSpeed=SPD_VALS[4];organisms.length=0;colonies.length=0;selOrg=null;CP=200;genMax=0;orgId=0;colId=0;knownSp.length=0;pendingNS=null;colonyMode=false;focusCol=null;
   MB.fill(0);VR.fill(0);FG.fill(0);OM.fill(0);PM.fill(0);
   O2=0;globalCO2=.95;globalCH4=.55;photoBiomass=0;photoProd=0;peakCluster=0;
   gameLog.length=0;for(const k in logStats)delete logStats[k];clusterTierFired={};
@@ -3529,7 +3650,53 @@ document.getElementById('b-dp').addEventListener('click',()=>{const d=document.g
 // ここの mult はあくまで「基準倍率」。時代依存の加速はeffectiveSpeed()が担う。
 const SPD_VALS = [1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000];
 const SPD_LBLS = ['×1','×10','×100','×1K','×1万','×10万','×100万','×1000万','×1億'];
-let playerSpeed = SPD_VALS[4]; // デフォルト ×1万
+let playerSpeed = SPD_VALS[4]; // デフォルト ×1万（惑星表示の速度）
+// 地域・顕微鏡表示の速度。リアルタイム（1秒=1秒）を基準にした倍率で、暦も生物の動きも同じ倍率で進む
+const LOC_VALS = [1, 2, 4, 8, 16];
+const LOC_LBLS = ['×1','×2','×4','×8','×16'];
+let regionIdx = 0;          // 既定 ×1（リアルタイム）
+// インターバル表示: ゲーム内で5分見せるごとに、短く暗転して暦を ivYears 年送り、同じ場所の表示に戻る（既定はオフ）
+const IV_SHOW = 300;        // 見せる長さ（ゲーム内の秒。×16 なら実時間で約19秒）
+const IV_STEPS_PER_YEAR = 40, IV_SDT = .05;   // 送る1年につき、生物を実時間2秒ぶん（0.05秒×40回）描画なしで回す
+let ivOn = false, ivYears = 1, ivT = 0;
+let jumpSteps = 0, jumpN = 0;                 // 暦送りの最中に残っている生物の計算回数と、送った年数
+function isLocal(){ return view!==V_PLANET; }
+// いまの暦の進み（年/秒）
+function curSpeed(){ return view===V_PLANET ? effectiveSpeed(simY, playerSpeed) : LOC_VALS[regionIdx]/SY; }
+// 生物の早送りの倍率
+function bioMul(){ return isLocal() ? LOC_VALS[regionIdx] : 1; }
+document.getElementById('sl-loc').addEventListener('input', e=>{
+  regionIdx = +e.target.value;
+  document.getElementById('sl-loc-lbl').textContent = LOC_LBLS[regionIdx];
+});
+document.getElementById('iv-on').addEventListener('change', e=>{ ivOn = e.target.checked; ivT = 0; ivLabel(); });
+document.getElementById('iv-years').addEventListener('change', e=>{ ivYears = Math.min(16, +e.target.value||1); });
+function ivLabel(){
+  const r = Math.max(0, IV_SHOW-ivT);
+  document.getElementById('iv-left').textContent = ivOn ? 'あと '+Math.floor(r/60)+':'+String(Math.floor(r%60)).padStart(2,'0') : '';
+}
+// 暦送りを始める: 暦と気候・海を一度に N 年進め、生物は暗転の間に数フレームに分けて回す
+function startJump(){
+  ivT = 0; jumpN = ivYears; jumpSteps = jumpN*IV_STEPS_PER_YEAR;
+  CP = Math.min(1e12, CP + jumpN*365);
+  advanceClock(jumpN);
+  updateChemistry(1, jumpN);
+  document.getElementById('skip-txt').textContent = '⏩ '+jumpN+'年が過ぎる…';
+  document.getElementById('skip-ov').style.display = 'flex';
+}
+// 暦送りの最中なら生物を少し進めて true を返す（loop() はその間、ふだんの進行を止める）
+function jumpTick(){
+  if(jumpSteps<=0) return false;
+  const n = Math.min(40, jumpSteps);
+  for(let s=0;s<n;s++){ simMicrobes(IV_SDT); simOrgs(IV_SDT); simColonies(IV_SDT); Disturb.step(IV_SDT); if(view===V_MICRO) simMV(IV_SDT); }
+  jumpSteps -= n;
+  if(jumpSteps<=0){
+    document.getElementById('skip-ov').style.display = 'none';
+    checkEraEvents(); updHUD(); ivLabel();
+    flash('⏩ '+jumpN+'年が過ぎた');
+  }
+  return true;
+}
 
 document.getElementById('sl-spd').addEventListener('input', e=>{
   playerSpeed = SPD_VALS[+e.target.value];
@@ -4679,10 +4846,14 @@ function loop(){
   const now=performance.now(),dt=Math.min((now-lastT)/1000,.05);
   lastT=now;
 
-  if(!paused && !timeFrozen){
+  if(!paused && !timeFrozen && !jumpTick()){
     // CP: 1 day per in-game day
-    const effSpd   = effectiveSpeed(simY, playerSpeed);
-    const yearsDelta = effSpd * dt;          // 実効速度(年/秒) × dt(秒)
+    // 惑星表示: 時代による加速つきの速度。地域・顕微鏡表示: リアルタイムの1〜16倍で、生物も同じ倍率の早送り
+    const local    = isLocal(), bio = bioMul();
+    const effSpd   = curSpeed();
+    const yearsDelta = effSpd * dt;            // 実効速度(年/秒) × dt(秒)
+    // インターバル表示: ゲーム内で5分見せたら暦を送る（憑依中はこのブロックに来ないので止まる）
+    if(local && ivOn){ ivT += dt*bio; ivLabel(); if(ivT >= IV_SHOW) startJump(); }
     CP = Math.min(1e12, CP + yearsDelta * 365);   // 上限拡大：数千万規模のバラマキに対応
     advanceClock(yearsDelta);                // 巨大整数カレンダーを進める
     // 公転・自転（昼夜と月位置）。高速再生では速く回る。地球の1年=EARTH_PERIODなど厳密さより見た目優先。
@@ -4690,9 +4861,9 @@ function loop(){
     moonAngle  = (moonAngle  + dt*0.6 + yearsDelta*0.00002) % (Math.PI*2);
     terrT += dt;
     const terrInterval = effSpd > 1e8 ? 3.0 : effSpd > 1e6 ? 1.5 : effSpd > 1e4 ? 0.8 : 0.4;
-    if(terrT > terrInterval){ terrT=0; genTerrain(); terrainTextureDirty=true; }
-    const steps = effSpd > 1e9 ? 4 : effSpd > 1e7 ? 3 : effSpd > 1e5 ? 2 : 1;
-    const sdt = dt / steps;
+    if(!local && terrT > terrInterval){ terrT=0; genTerrain(); terrainTextureDirty=true; }   // 地域表示中は地形がほぼ変わらないので作り直さない
+    const steps = local ? Math.min(8, bio) : effSpd > 1e9 ? 4 : effSpd > 1e7 ? 3 : effSpd > 1e5 ? 2 : 1;
+    const sdt = dt * bio / steps;
     for(let s=0;s<steps;s++){simMicrobes(sdt);simOrgs(sdt);simColonies(sdt);Disturb.step(sdt);}
     if(view===V_MICRO)for(let s=0;s<steps;s++)simMV(sdt);
     updateChemistry(dt,effSpd);

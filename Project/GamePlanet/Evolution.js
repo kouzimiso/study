@@ -36,20 +36,23 @@ const MAXG=GRADES.length-1;   // 9 = 制限なし
 //   真核生物の呼吸とステロール合成には酸素が要る。動物の出現は O2 ≳ 1〜4% PAL（Mills et al. 2014）、
 //   カンブリア紀の大型捕食動物は 10〜25% PAL 以上（Sperling et al. 2013）、四肢動物の陸上化はデボン紀の
 //   陸上植物の拡大後（Clack 2012）、有羊膜卵は乾燥した陸での産卵を可能にした（Carroll 1969; Sumida & Martin 1997）
+// wait: 条件がそろってから、その界（動物・植物）で最初の系統がこの段階に達するまでの年数の目安。
+//   地球の記録に合わせた値: 真核生物 約18億年前、多細胞の藻類 約10億年前（Bangiomorpha）、動物 約6.5億年前、
+//   カンブリア爆発 約5.4億年前、陸上植物 約4.7億年前、四肢動物 約3.7億年前、有羊膜類 約3.1億年前、哺乳類 約2億年前
 const REQ=[
   null,
-  {o2:.004,txt:'酸素 ≥ 0.4%（大酸化イベント後）',gene:g=>true},
-  {o2:.004,txt:'接着 ≥ 0.5（分裂後も離れない）',gene:g=>g[3]>=.5},
-  {o2:.006,txt:'接着 ≥ 0.6・幹細胞 ≥ 0.5（体細胞と生殖細胞の分業）',gene:g=>g[3]>=.6&&g[9]>=.5},
-  {o2:.012,txt:'酸素 ≥ 1.2%（新原生代の酸化）・神経 ≥ 0.3（神経網）',gene:g=>g[4]>=.3},
-  {o2:.02,txt:'酸素 ≥ 2%・筋肉 ≥ 0.45・神経 ≥ 0.4（中枢神経）',gene:g=>g[1]>=.45&&g[4]>=.4},
-  {o2:.04,txt:'酸素 ≥ 4%・感覚 ≥ 0.45（眼）・運動 ≥ 0.5 または装甲 ≥ 0.35',gene:g=>g[7]>=.45&&(g[17]>=.5||g[2]>=.35)},
-  {o2:.1,txt:'酸素 ≥ 10%・陸上植物がある・筋肉 ≥ 0.55・水適応 ≤ 0.65（肺と肉鰭）',gene:g=>g[1]>=.55&&g[20]<=.65,landPlants:true},
-  {o2:.12,txt:'酸素 ≥ 12%・陸にいる・水適応 ≤ 0.5・外皮 ≥ 0.35（乾燥に耐える卵と皮膚）',gene:g=>g[20]<=.5&&g[0]>=.35,onLand:true},
-  {o2:.15,txt:'酸素 ≥ 15%・神経維持 ≥ 0.5（活発な代謝）',gene:g=>g[5]>=.5,onLand:true},
+  {wait:5e8,o2:.004,txt:'酸素 ≥ 0.4%（大酸化イベント後）',gene:g=>true},
+  {wait:2e8,o2:.004,need:{3:.5},txt:'接着 ≥ 0.5（分裂後も離れない）',gene:g=>g[3]>=.5},
+  {wait:4e8,o2:.006,need:{3:.6,9:.5},txt:'接着 ≥ 0.6・幹細胞 ≥ 0.5（体細胞と生殖細胞の分業）',gene:g=>g[3]>=.6&&g[9]>=.5},
+  {wait:6e8,o2:.012,need:{4:.3},txt:'酸素 ≥ 1.2%（新原生代の酸化）・神経 ≥ 0.3（神経網）',gene:g=>g[4]>=.3},
+  {wait:5e7,o2:.02,need:{1:.45,4:.4},txt:'酸素 ≥ 2%・筋肉 ≥ 0.45・神経 ≥ 0.4（中枢神経）',gene:g=>g[1]>=.45&&g[4]>=.4},
+  {wait:8e7,o2:.04,need:{7:.45,17:.5},txt:'酸素 ≥ 4%・感覚 ≥ 0.45（眼）・運動 ≥ 0.5 または装甲 ≥ 0.35',gene:g=>g[7]>=.45&&(g[17]>=.5||g[2]>=.35)},
+  {wait:8e7,o2:.1,need:{1:.55,20:-.65},txt:'酸素 ≥ 10%・陸上植物がある・筋肉 ≥ 0.55・水適応 ≤ 0.65（肺と肉鰭）',gene:g=>g[1]>=.55&&g[20]<=.65,landPlants:true},
+  {wait:5e7,o2:.12,need:{20:-.5,0:.35},txt:'酸素 ≥ 12%・陸にいる・水適応 ≤ 0.5・外皮 ≥ 0.35（乾燥に耐える卵と皮膚）',gene:g=>g[20]<=.5&&g[0]>=.35,onLand:true},
+  {wait:1e8,o2:.15,need:{5:.5},txt:'酸素 ≥ 15%・神経維持 ≥ 0.5（活発な代謝）',gene:g=>g[5]>=.5,onLand:true},
 ];
 // 植物の系統: 0→1→2→3（海藻）→7（陸上植物）。陸上化にはオゾン層（酸素）と陸に接していることが要る
-const PLANT_LAND={o2:.04,txt:'酸素 ≥ 4%（オゾン層が紫外線を遮る）・陸に接している',gene:g=>true,onLand:true};
+const PLANT_LAND={wait:8e8,o2:.04,txt:'酸素 ≥ 4%（オゾン層が紫外線を遮る）・陸に接している',gene:g=>true,onLand:true};
 
 // ---- 段階ごとの遺伝子の上限（実際の遺伝子に適用。次の段階の条件より少し上に置き、進化の余地を残す） ----
 // 16:体格 4:神経 7:感覚 1:筋肉 2:装甲 22:攻撃 17:運動
@@ -76,12 +79,23 @@ function canAdvance(grade,g,env){
   if(r.onLand&&!env.onLand)return false;
   return r.gene(g);
 }
+// 次の段階が、その界でまだ誰も達していない段階か（新しい段階は「系統の時計」だけが開く）
+const bookOf=(g,n)=>isPlant(g)&&n>=1?world.firstPlant:world.first;
+function isNovel(grade,g){const n=nextGrade(grade,g);return n!==grade&&!bookOf(g,n)[n];}
+// 次の段階の条件に出てくる遺伝子を、条件のほうへ少し寄せる（need: 正の値は「以上」、負の値は「以下」）。
+// 系統の時計の変異で使う。向きのない変異だけだと、段階の上限（CAPS）の内側で値が中ほどに散らばり、上限近くにある条件にいつまでも届かない。
+// 新しい体制に近い個体ほど子孫を残す、という選択をまとめて表したもの
+function toward(g,grade){const r=reqFor(grade,g);if(!r||!r.need)return g;
+  for(const k in r.need){const t=r.need[k];if(t>0){if(g[k]<t)g[k]=Math.min(t+.02,g[k]+.1);}else if(g[k]>-t)g[k]=Math.max(-t-.02,g[k]-.1);}
+  return g;}
+function waitFor(grade,g){const r=reqFor(grade,g);return r?r.wait:Infinity;}
 // 遺伝子を段階の上限に収める（その場で書き換える）
 function constrain(g,grade){const c=CAPS[Math.max(0,Math.min(MAXG,grade|0))];for(const k in c)if(g[k]>c[k])g[k]=c[k];return g;}
 
 // ---- 世界の記録（各段階に最初に到達した時刻と系統） ----
 // first: 動物（と微生物）の系統が各段階に最初に到達した記録、firstPlant: 植物の系統の記録
-const world={max:0,first:{},firstPlant:{},landPlants:false};
+// prog: 新しい段階への進み具合（0〜1）。a: 動物と微生物、p: 植物
+const world={max:0,first:{},firstPlant:{},landPlants:false,prog:{a:0,p:0}};
 function record(o,grade,simY){
   const pl=isPlant(o.g),book=pl&&grade>=1?world.firstPlant:world.first;
   let fresh=false;
@@ -90,12 +104,18 @@ function record(o,grade,simY){
   if(pl&&grade>=7)world.landPlants=true;
   if(fresh&&grade>0&&typeof api.onAdvance==='function')api.onAdvance(grade,o);
 }
-function reset(){world.max=0;world.first={};world.firstPlant={};world.landPlants=false;}
+function reset(){world.max=0;world.first={};world.firstPlant={};world.landPlants=false;world.prog={a:0,p:0};}
 // 個体に段階を割り当てる（誕生時に呼ぶ）。parent があれば受け継ぎ、条件がそろえば確率 pAdv で一段進む。
+// ただし誕生で進めるのは、その界ですでに誰かが達した段階まで。誰も達していない段階は、暦の年数で進む「系統の時計」
+// （GamePlanet.html の simOrgs）が開く。誕生の回数は再生速度で変わるので、誕生だけに任せると進化の時期が速度で変わる
 // parent がない場合は given（散布・移住で運ばれた系統の段階）か 0（自然発生）
 function assign(o,parent,env,given){
   let grade=parent&&parent.grade!=null?parent.grade:(given!=null?Math.min(given,isPlant(o.g)?Math.max(world.max,7):world.max):0);
-  if(parent&&Math.random()<(env.pAdv!=null?env.pAdv:.1)&&canAdvance(grade,o.g,env))grade=nextGrade(grade,o.g);
+  if(parent&&Math.random()<(env.pAdv!=null?env.pAdv:.1)&&!isNovel(grade,o.g)&&canAdvance(grade,o.g,env))grade=nextGrade(grade,o.g);
+  constrain(o.g,grade);
+  // 植物が取れる段階は 0〜3（海藻まで）・7（陸上植物）・9。運ばれてきた系統の遺伝子が変異で別の界になっていたら、その界で取れる段階に直す
+  if(isPlant(o.g)){if(grade>3&&grade<7)grade=3;else if(grade===8)grade=7;}
+  else if(!parent&&grade>world.max)grade=world.max;
   o.grade=grade;constrain(o.g,grade);record(o,grade,env.simY);
   return grade;
 }
@@ -144,6 +164,6 @@ function label(grade,g){const G=GRADES[Math.max(0,Math.min(MAXG,grade|0))];retur
 // 次の段階の条件の説明（パネル表示用）
 function nextReqText(grade,g){const r=reqFor(grade,g);return r?r.txt:'';}
 
-const api={efficiency,GRADES,MAXG,REQ,CAPS,world,onAdvance:null,assign,canAdvance,constrain,nextGrade,phenotype,build,colonyCells,label,nextReqText,reset,record};
+const api={isNovel,waitFor,toward,efficiency,GRADES,MAXG,REQ,CAPS,world,onAdvance:null,assign,canAdvance,constrain,nextGrade,phenotype,build,colonyCells,label,nextReqText,reset,record};
 return api;
 })();
