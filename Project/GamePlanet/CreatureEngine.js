@@ -159,10 +159,13 @@ const ARCH={
   sponge:{name:'海綿・平板動物'},
   jellyfish:{name:'クラゲ'},anemone:{name:'イソギンチャク'},coral:{name:'サンゴ'},
   worm:{name:'蠕虫'},
-  fish:{name:'魚'},shark:{name:'サメ'},crab:{name:'カニ・エビ'},snail:{name:'巻貝'},octopus:{name:'タコ'},starfish:{name:'ヒトデ'},
-  insect:{name:'昆虫'},spider:{name:'クモ'},frog:{name:'カエル'},salamander:{name:'イモリ・サンショウウオ'},
-  lizard:{name:'トカゲ'},snake:{name:'ヘビ'},turtle:{name:'カメ'},crocodile:{name:'ワニ'},bird:{name:'鳥'},mammal:{name:'哺乳類'},
-  seaweed:{name:'海藻'},grass:{name:'草'},fern:{name:'シダ'},tree:{name:'樹木'},flower:{name:'花'},cactus:{name:'サボテン'},mushroom:{name:'キノコ'},
+  fish:{name:'魚'},shark:{name:'サメ'},ray:{name:'エイ'},eel:{name:'ウナギ'},
+  crab:{name:'カニ'},shrimp:{name:'エビ・ザリガニ'},trilobite:{name:'三葉虫'},snail:{name:'巻貝'},octopus:{name:'タコ'},squid:{name:'イカ'},starfish:{name:'ヒトデ'},
+  insect:{name:'昆虫'},butterfly:{name:'チョウ'},spider:{name:'クモ'},scorpion:{name:'サソリ'},centipede:{name:'ムカデ'},
+  frog:{name:'カエル'},salamander:{name:'イモリ・サンショウウオ'},
+  lizard:{name:'トカゲ'},snake:{name:'ヘビ'},turtle:{name:'カメ'},crocodile:{name:'ワニ'},dinosaur:{name:'恐竜（獣脚類）'},bird:{name:'鳥'},
+  mammal:{name:'哺乳類'},whale:{name:'クジラ'},
+  seaweed:{name:'海藻'},moss:{name:'コケ'},grass:{name:'草'},fern:{name:'シダ'},tree:{name:'樹木'},palm:{name:'ヤシ'},flower:{name:'花'},cactus:{name:'サボテン'},mushroom:{name:'キノコ'},
 };
 function geneFeatures(g){
   return{photo:g[13],motor:g[17],size:g[16],aqua:g[20],armor:g[0]*0.6+g[2]*0.4,jaw:g[22],
@@ -184,8 +187,10 @@ function chooseArch(g,grade){
     if(f.aqua>0.55||(!any&&grade<7))return 'seaweed';
     if(f.heat>0.62&&(any||grade>=9))return 'cactus';
     if(f.fec>0.62&&(any||grade>=9))return 'flower';
+    if(f.heat>0.5&&f.wood>0.55&&f.size>0.4&&(any||grade>=9))return 'palm';   // ヤシ（単子葉類）は白亜紀以降
     if(f.wood>0.55&&f.size>0.4)return 'tree';
     if(f.stem>0.55)return 'fern';
+    if(f.size<0.2)return 'moss';                                          // 小さく維管束のない陸上植物
     return 'grass';
   }
   // 菌類
@@ -198,19 +203,35 @@ function chooseArch(g,grade){
   if(G===5)return 'worm';
   const marine=()=>{
     if(f.armor>0.4&&f.motor<0.45)return f.neural<0.4?'starfish':'snail';
-    if(f.neural>0.55&&f.armor<0.3&&f.limbs>0.5)return 'octopus';
-    if(g[2]>=0.35)return 'crab';
+    if(f.neural>0.55&&f.armor<0.3&&f.limbs>0.5)return f.motor>0.6?'squid':'octopus';
+    if(g[2]>=0.35)return seaArthro();
+    if(f.seg>0.58||(g[32]>0.62&&f.size<0.6))return 'eel';   // 体節が多い・断面が細い体はウナギ型
     if(f.jaw>0.45&&f.size>0.5)return 'shark';
+    if(g[32]<0.38&&f.jaw<0.5&&f.motor<0.7)return 'ray';   // 平たい体で海底をゆっくり泳ぐ
     return 'fish';};
+  // 水中の節足動物: 速く泳ぐものはエビ、ゆっくり這い顎の弱いものは三葉虫、ほかはカニ
+  // カンブリア紀（段階6）の海の節足動物は三葉虫が主役（カニの仲間が増えるのはずっと後のジュラ紀）
+  function seaArthro(){if(f.motor>0.55&&f.jaw<0.45)return 'shrimp';
+    if(G===6)return f.jaw>0.6?'crab':'trilobite';
+    return f.motor<0.42&&f.jaw<0.4?'trilobite':'crab';}
   if(G===6)return marine();
   // 節足動物: 外骨格（装甲）があり小型。外骨格と気管呼吸が体の大きさを制限する（Harrison et al. 2010）
-  const arthro=()=>g[2]>=0.35&&f.size<0.55?(f.aqua>0.55?'crab':f.jaw>0.5?'spider':'insect'):null;
+  const arthro=()=>{
+    if(!(g[2]>=0.35&&f.size<0.55))return null;
+    if(f.aqua>0.55)return f.motor>0.55&&f.jaw<0.45?'shrimp':'crab';
+    if(f.seg>0.52)return 'centipede';
+    if(f.jaw>0.5)return f.tox>0.45?'scorpion':'spider';
+    // チョウは花と共に多様化した（白亜紀）ので段階9以降
+    if(f.fec>0.6&&f.motor>0.5&&f.jaw<0.4&&(any||G>=9))return 'butterfly';
+    return 'insect';};
   if(G===7)return arthro()||(f.seg>0.55||(f.size<0.4&&f.motor<0.5)?'salamander':'frog');
   if(G===8)return arthro()||'lizard';
   // 段階9以上（制限なし）
   const amniote=()=>{
     if(f.motor>0.8&&f.size<0.45&&f.neural>0.45)return 'bird';              // 飛ぶには非常に高い運動能力が要る
+    if(f.aqua>0.6&&f.size>0.5&&f.neural>0.45&&g[5]>0.5)return 'whale';   // 海に戻った大型の哺乳類
     if(f.neural>0.45&&g[5]>0.55)return 'mammal';                    // 内温性（神経維持が高い）は哺乳類
+    if(f.size>0.65&&f.jaw>0.55&&f.motor>0.45&&f.aqua<0.35)return 'dinosaur';   // 大型・二足の捕食者
     if(f.armor>0.6&&f.motor<0.5)return 'turtle';
     if(f.jaw>0.5&&f.size>0.55&&f.aqua>0.35)return 'crocodile';
     if(f.limbs<0.22||(f.seg>0.72&&f.size<0.6))return 'snake';
@@ -219,6 +240,7 @@ function chooseArch(g,grade){
   // 制限なし: 遺伝子だけで、水中・放射・節足・両生・脊椎動物を選び分ける
   if(f.radial>0.45||(f.aqua>0.6&&f.neural<0.3&&f.armor<0.35))return cnid();
   if(f.limbs<0.15&&f.neural<0.35&&f.armor<0.35)return 'worm';
+  if(f.aqua>0.7&&f.size>0.55&&f.neural>0.5&&g[5]>0.55)return 'whale';
   if(f.aqua>0.7)return marine();
   const ar=arthro();if(ar)return ar;
   if(f.aqua>0.38)return f.seg>0.55?'salamander':'frog';
@@ -256,7 +278,7 @@ function buildModelMorpho(g,opt){
 
   // ---- 体制ごとの骨格の調整（F: 頭部・尾・肢・体表の作り分け） ----
   const F={noTail:0,noEars:0,noTeeth:0,noHead:0,noWhisker:1,integ:null,skipDiv:0,tailLen:1,hindMul:1,legLenMul:1,legRMul:1,
-    shape:null,bodyZ:1,armsN:null,armR:1,fins:0,fly:0,skin:null};
+    shape:null,bodyZ:1,armsN:null,armR:1,fins:0,fly:0,skin:null,tilt:null,hipAt:null,eyeMul:1,foreMul:1,headMul:1,tailR:1};
   const hrng=mulberry32((hashGenome(g)^0x2c1b3c6d)>>>0),h1=hrng(),h2=hrng();
   const sprawl=()=>{parasagittalBias=0;};
   switch(A){
@@ -296,6 +318,29 @@ function buildModelMorpho(g,opt){
       F.fly=motor>0.55&&g[16]<0.6;break;
     case'mammal':sessility=0;radiality=0;limbPairsEst=2;uprightness=Math.min(uprightness,0.35);parasagittalBias=Math.max(parasagittalBias,0.7);aquaticOnly=Math.min(aquaticOnly,0.3);F.integ='hair';F.noWhisker=0;F.skin=2;break;
     case'jellyfish':col=hsl2rgb([200,320,280,30][Math.floor(h1*4)],0.45,0.72);F.skin=0;break;
+    // ---- 追加の体制 ----
+    case'trilobite':sessility=0;radiality=0;limbPairsEst=5;uprightness=0;elongation=0.4;F.noTail=1;F.noEars=1;F.noTeeth=1;F.shape='trilobite';F.skipDiv=1;F.integ='none';F.skin=3;
+      F.legRMul=0.35;F.legLenMul=0.2;F.headMul=0.6;F.eyeMul=0.6;sprawl();col=hsl2rgb(28+h1*22,0.25,0.34+h2*0.1);break;
+    case'shrimp':sessility=0;radiality=0;limbPairsEst=5;uprightness=0;elongation=0.75;F.noTail=1;F.noEars=1;F.noTeeth=1;F.shape='shrimp';F.skipDiv=1;F.integ='none';F.skin=3;
+      F.legRMul=0.3;F.legLenMul=0.55;F.headMul=0.7;sprawl();col=hsl2rgb(h1<0.5?8+h2*22:190+h2*30,0.5,0.5);break;
+    case'squid':sessility=0;radiality=0;limbPairsEst=0;uprightness=0;elongation=0.8;F.noTail=1;F.noEars=1;F.noTeeth=1;F.shape='squid';F.skipDiv=1;F.integ='none';F.skin=0;
+      col=hsl2rgb(h1<0.5?12+h2*25:330+h2*20,0.42,0.6);break;
+    case'ray':sessility=0;aquaticOnly=Math.max(aquaticOnly,0.75);limbPairsEst=0;radiality=0;uprightness=0;elongation=0.2;F.noEars=1;F.noTeeth=1;F.shape='ray';F.skipDiv=1;F.integ='none';F.skin=0;
+      F.tailLen=1.6;F.tailR=0.3;F.bodyZ=0.6;col=hsl2rgb(28+h1*20,0.2,0.33+h2*0.1);break;
+    case'eel':sessility=0;aquaticOnly=Math.max(aquaticOnly,0.75);limbPairsEst=0;radiality=0;uprightness=0;elongation=1;segN=Math.max(segN,10);F.noEars=1;F.fins=1;F.shape='eel';F.skipDiv=1;F.integ='none';F.skin=0;
+      F.tailLen=0.8;col=hsl2rgb(60+h1*40,0.25,0.28+h2*0.08);break;
+    case'scorpion':sessility=0;radiality=0;limbPairsEst=4;uprightness=0;elongation=0.5;F.noTail=1;F.noEars=1;F.noTeeth=1;F.shape='scorpion';F.skipDiv=1;F.integ='none';F.skin=3;
+      F.legRMul=0.35;F.legLenMul=0.55;sprawl();col=hsl2rgb(30+h1*20,0.45,0.28+h2*0.15);break;
+    case'centipede':sessility=0;radiality=0;limbPairsEst=10;uprightness=0;elongation=1;segN=Math.max(segN,12);F.noTail=1;F.noEars=1;F.noTeeth=1;F.shape='centipede';F.skipDiv=1;F.integ='none';F.skin=3;
+      F.legRMul=0.3;F.legLenMul=0.45;F.headMul=0.7;sprawl();col=hsl2rgb(8+h1*30,0.55,0.33);break;
+    case'butterfly':sessility=0;radiality=0;limbPairsEst=3;uprightness=0.05;elongation=0.6;F.noTail=1;F.noEars=1;F.noTeeth=1;F.shape='butterfly';F.skipDiv=1;F.integ='none';F.skin=2;
+      F.legRMul=0.25;F.legLenMul=0.5;F.headMul=0.6;sprawl();F.fly=1;col=hsl2rgb(30,0.15,0.18);break;
+    case'dinosaur':F.shape='dino';sessility=0;radiality=0;limbPairsEst=2;uprightness=0.55;F.tilt=0.12;elongation=Math.max(elongation,0.6);aquaticOnly=Math.min(aquaticOnly,0.3);F.noEars=1;F.integ='scale';F.skin=1;
+      F.hindMul=1.0;F.foreMul=0.4;F.hipAt=0.55;parasagittalBias=0.95;F.legRMul=1.2;F.tailLen=1.9;F.tailR=1.4;F.headMul=1.3;F.skipDiv=1;col=hsl2rgb(70+h1*60,0.3,0.3+h2*0.1);break;
+    case'whale':F.shape='whale';sessility=0;radiality=0;limbPairsEst=0;uprightness=0;elongation=0.7;aquaticOnly=0.9;F.noEars=1;F.noTeeth=jaw<0.5;F.integ='none';F.skin=0;F.skipDiv=1;
+      F.tailR=1.1;F.tailLen=0.9;F.eyeMul=0.5;col=hsl2rgb(210+h1*20,0.12+h2*0.1,0.3+h1*0.15);break;
+    case'palm':sessility=Math.max(sessility,0.85);woodiness=Math.max(woodiness,0.7);F.skin=4;if(photo<0.5)col=hsl2rgb(95+h1*40,0.45,0.32+h2*0.1);break;
+    case'moss':sessility=Math.max(sessility,0.85);woodiness=0;F.skin=0;col=hsl2rgb(90+h1*30,0.5,0.26+h2*0.08);break;
   }
 
   let legCount=0,legPower=0;
@@ -305,8 +350,8 @@ function buildModelMorpho(g,opt){
   const spikeTip={type:'spike',prob:Math.min(1,toxin*1.2),size:0.7*cellSizeMul('toxin'),col:spikeCol};
 
   const builtAsMicrobe=A==='microbe'||(microScale>0.55&&!ARCH[A]);
-  const axisLen=L*(0.9+elongation*1.6+g[16]*1.4+sessility*0.6)*(A==='anemone'||A==='mushroom'?0.45:A==='cactus'?0.8:A==='sponge'?0.55:A==='snake'?1.7:A==='crocodile'?1.2:A==='bird'?0.65:A==='shark'?1.25:1);
-  const axisR=size*(0.32+sessility*0.28)*(A==='cactus'?1.9:A==='anemone'?1.5:A==='sponge'?1.4:A==='mushroom'?0.6:1);
+  const axisLen=L*(0.9+elongation*1.6+g[16]*1.4+sessility*0.6)*({anemone:0.45,mushroom:0.45,cactus:0.8,sponge:0.55,snake:1.7,crocodile:1.2,bird:0.65,shark:1.25,eel:1.6,whale:1.9,centipede:1.4,ray:0.75,moss:0.22,dinosaur:1.1,butterfly:0.6}[A]||1);
+  const axisR=size*(0.32+sessility*0.28)*({cactus:1.9,anemone:1.5,sponge:1.4,mushroom:0.6,moss:0.3,palm:0.7}[A]||1);
   const bodyPts=[];
 
   if(A==='jellyfish'){
@@ -333,7 +378,7 @@ function buildModelMorpho(g,opt){
     // 動物寄り体軸：明示的な点列
     const nBody=Math.max(4,segN+2);
     // 姿勢傾斜：直立傾向ほど尾側(股関節)を支点に頭側を持ち上げる
-    const standAngle=uprightness*1.0,csA=Math.cos(standAngle),snA=Math.sin(standAngle),
+    const standAngle=F.tilt!=null?F.tilt:uprightness*1.0,csA=Math.cos(standAngle),snA=Math.sin(standAngle),
           pivotX=-0.5*axisLen,pivotZ=size*0.9;
     for(let i=0;i<=nBody;i++){
       const t=i/nBody,bulge=Math.pow(Math.sin(t*Math.PI),0.6+microScale*0.3);
@@ -357,6 +402,16 @@ function buildModelMorpho(g,opt){
       else if(F.shape==='fish'){rw*=0.42;rh*=0.72;}                            // 魚: 左右に平たく背が高い
       else if(F.shape==='shark'){rw*=0.5;rh*=0.55;}                            // サメ: 紡錘形
       else if(F.shape==='bird'){rw*=0.62;rh*=0.7;}                             // 鳥: 小さくまとまった胴
+      else if(F.shape==='trilobite'){rw*=1.45;rh*=0.33;}                        // 三葉虫: 平たい楕円の背甲
+      else if(F.shape==='shrimp'){const m=0.45+0.6*t;rw*=0.42*m;rh*=0.55*m;}   // エビ: 頭胸部が太く腹部が細い
+      else if(F.shape==='squid'){const m=0.35+0.75*Math.pow(t,0.7);rw*=0.48*m;rh*=0.48*m;}   // イカ: 先細りの外套膜
+      else if(F.shape==='ray'){rw*=1.75;rh*=0.22;}                             // エイ: 胸びれが広がった平たい円盤
+      else if(F.shape==='eel'){rw*=0.28;rh*=0.36;}                             // ウナギ: 細長い
+      else if(F.shape==='scorpion'){rw*=0.62*(t<0.5?0.85:1);rh*=0.38;}          // サソリ: 低く平たい胴
+      else if(F.shape==='centipede'){rw*=0.22;rh*=0.15;}                        // ムカデ: 平たく細長い
+      else if(F.shape==='butterfly'){rw*=0.3;rh*=0.32;}                        // チョウ: 細い胴
+      else if(F.shape==='dino'){rw*=0.52;rh*=0.62;}                            // 獣脚類: 横長の胴
+      else if(F.shape==='whale'){rw*=0.42;rh*=0.46;}                            // クジラ: 紡錘形の巨体
       const bendPrimary=Math.sin(t*3.1+(g[1]-0.5)*4),bendSecondary=Math.sin(t*6.2+(g[1]-0.5)*4+Math.PI);
       const bend=(bendPrimary*(1-uprightness*0.6)+bendSecondary*uprightness*0.6)*size*0.5*g[1]*(1-radiality*0.7);
       const dx=(t-0.5)*axisLen-pivotX;
@@ -365,7 +420,7 @@ function buildModelMorpho(g,opt){
     out.strokes.push({pts:bodyPts,fiber:Math.max(1,Math.round((g[1]*0.6+g[0]*0.4)*6+1)),depth:0,kind:'muscle',group:'body'});
     // countershading：腹側(肢側)に淡いストロークを並走
     if(bodyPts.length>=3){
-      const bellyPts=bodyPts.map(pt=>({p:[pt.p[0],pt.p[1],pt.p[2]-pt.r*0.62],
+      const bellyPts=bodyPts.map(pt=>({p:[pt.p[0],pt.p[1],pt.p[2]-pt.rh*0.62],
         r:pt.r*0.58,rw:pt.rw*0.58,rh:pt.rh*0.42}));
       out.strokes.push({pts:bellyPts,fiber:1,depth:0,kind:'belly',group:'belly'});
     }
@@ -388,6 +443,9 @@ function buildModelMorpho(g,opt){
     else if(A==='sponge'){Object.assign(S.P,{maxDepth:0,apical:false,taper:-0.15,wiggle:0.08,tips:[],strokeKind:'soft'});nStem=1+Math.round(g[9]*2);}
     else if(A==='coral'){Object.assign(S.P,{maxDepth:3,branchAlong:true,branchProb:0.45,branchCount:2,branchAngle:0.6,taper:0.25,wiggle:0.2,
       strokeKind:'soft',apical:false,tips:[{type:'polyp',prob:1,size:1.2,col:[Math.min(1,col[0]+0.25),Math.min(1,col[1]+0.25),Math.min(1,col[2]+0.25)]}]});}
+    else if(A==='palm'){Object.assign(S.P,{maxDepth:0,apical:false,taper:0.12,wiggle:0.05,strokeKind:'wood',tips:[]});nStem=1;}
+    else if(A==='moss'){Object.assign(S.P,{maxDepth:1,branchAlong:true,branchProb:0.6,branchCount:1,branchAngle:0.7,apical:false,taper:0.3,wiggle:0.25,strokeKind:'soft',
+      tips:[{type:'leaf',prob:1,size:0.55},{type:'fruit',prob:0.2+g[21]*0.3,size:0.35}]});nStem=10+Math.round(g[9]*6);}
     else if(A==='tree'){Object.assign(S.P,{maxDepth:3,strokeKind:'wood',tips:[{type:'foliage',prob:0.85,size:3.2},{type:'fruit',prob:g[21]*0.3,size:0.85}]});nStem=1;}
     else if(A==='fern'){Object.assign(S.P,{maxDepth:2,branchAlong:true,branchProb:0.85,branchCount:2,branchAngle:1.0,apical:false,lenRatio:0.42,strokeKind:'soft',
       tips:[{type:'leaf',prob:1,size:1.1}]});nStem=3+Math.round(g[9]*3);}
@@ -397,8 +455,9 @@ function buildModelMorpho(g,opt){
     for(let st=0;st<nStem;st++){
       const ang=(st/stemN)*6.283+rng()*0.5,b0=out.strokes.length;
       const dir=radiality>0.3?[Math.cos(ang)*(0.3+radiality*0.7),Math.sin(ang)*(0.3+radiality*0.7),1-radiality*0.75]:
-        (A==='fern'||A==='sponge')&&nStem>1?[Math.cos(ang)*0.45,Math.sin(ang)*0.45,1]:[0,0,1];
-      growBranch(S,[Math.cos(ang)*size*0.12*radiality,Math.sin(ang)*size*0.12*radiality,0],
+        A==='moss'?[Math.cos(ang)*0.35,Math.sin(ang)*0.35,1]:(A==='fern'||A==='sponge')&&nStem>1?[Math.cos(ang)*0.45,Math.sin(ang)*0.45,1]:[0,0,1];
+      const r0=A==='moss'?size*(0.25+0.7*rng()):size*0.12*radiality;
+      growBranch(S,[Math.cos(ang)*r0,Math.sin(ang)*r0,0],
         dir,axisR*(0.9+g[16]*0.4),axisLen*(0.55+sessility*0.35),0,out,null,'axis',mg);
       tagStrokes(out,b0,'plant',{stem:st});
     }
@@ -415,6 +474,14 @@ function buildModelMorpho(g,opt){
       out.organs.push({type:'cap',p:[tp[0],tp[1],tp[2]+cs*0.1],dir:[0,0,1],size:cs,depth:0,free:1});
       if(toxin>0.5)for(let k=0;k<9;k++){const a=k*2.4,r=cs*(0.25+0.45*((k*0.37)%1));
         out.organs.push({type:'marking',p:[tp[0]+Math.cos(a)*r,tp[1]+Math.sin(a)*r,tp[2]+cs*0.38],dir:[0,0,1],size:cs*0.16,depth:1,col:[0.96,0.94,0.9],free:1});}
+    }else if(A==='palm'){   // 幹の頂から垂れ下がる羽状の葉と実
+      const tp=topZ(),nF=8+Math.round(g[9]*4);
+      S.P={maxDepth:1,branchAlong:true,branchProb:0.9,branchCount:2,branchAngle:1.15,branchRatio:0.5,lenRatio:0.32,taper:0.35,minR:size*0.03,fiber:1,wiggle:0.06,
+        photo:0,gravity:1.6,apical:false,apicalR:0.8,apicalLen:0.7,phyllo:1,strokeKind:'soft',tips:[{type:'leaf',prob:1,size:1.6}]};
+      for(let k=0;k<nF;k++){const a=k/nF*6.283+rng()*0.3,b0=out.strokes.length;
+        growBranch(S,tp.slice(),[Math.cos(a),Math.sin(a),0.3],size*0.12,L*(1.3+g[16]*0.8),0,out,null,'axis',mg);tagStrokes(out,b0,'plant');}
+      if(g[21]>0.35)for(let k=0;k<4;k++){const a=k/4*6.283+0.4;
+        out.organs.push({type:'fruit',p:[tp[0]+Math.cos(a)*size*0.3,tp[1]+Math.sin(a)*size*0.3,tp[2]-size*0.25],dir:[0,0,-1],size:size*0.18,depth:1,col:[0.45,0.32,0.15]});}
     }else if(A==='cactus'){   // 刺の列
       out.strokes.filter(st=>st.group==='plant').forEach(st=>st.pts.forEach((q,i)=>{for(let k=0;k<5;k++){const a=k/5*6.283+i;
         out.organs.push({type:'spike',p:[q.p[0]+Math.cos(a)*q.r,q.p[1]+Math.sin(a)*q.r,q.p[2]],dir:[Math.cos(a),Math.sin(a),0.2],size:size*0.12,depth:1,col:[0.92,0.88,0.72]});}}));
@@ -433,11 +500,12 @@ function buildModelMorpho(g,opt){
       const frac=limbPairs>1?s/(limbPairs-1):0.5;
       const biased=frac+(posBias-0.5)*0.5*(1-Math.abs(frac-0.5)*2);
       // bodyPtsは末尾が頭側・先頭が尾側。frac=0(前列)は頭側へ→反転
-      const bi=Math.round((1-clamp(biased))*nBody),base=bodyPts[Math.max(0,Math.min(nBody,bi))];
+      // 二足の恐竜: 後ろ脚の付け根（腰）を胴の中ほどに置き、尾と頭で釣り合わせる
+      const bi=F.hipAt!=null?Math.round((frac>=0.5?F.hipAt:0.82)*nBody):Math.round((1-clamp(biased))*nBody),base=bodyPts[Math.max(0,Math.min(nBody,bi))];
       const frontness=1-frac;
       const manip=clamp(uprightness*frontness*frontness);
       const legRoleTag=manip>0.45?'manipulator':(frac<0.5?'front':'back');
-      const legR=legRBase*(1-manip*0.45)*F.legRMul;
+      const legR=legRBase*(1-manip*0.45)*F.legRMul*(frac<0.5&&F.foreMul<1?0.6:1);
       const jointDepth=Math.max(1,Math.round(jointDepthBase+(manip-0.3)*2));
       const digitN=Math.max(1,Math.round(digitNBase+manip*3));
       const legSegCount=Math.max(2,Math.min(4,2+Math.round(g[25]*2)+(manip>0.5?1:0)));
@@ -455,7 +523,7 @@ function buildModelMorpho(g,opt){
       [-1,1].forEach(sd=>{
         const before=out.strokes.length;
         growBranch(S,[base.p[0],base.p[1]+sd*base.r*0.7,base.p[2]],
-          [0,sd*legLat,legDown],legR,L*(1.0+motor*1.4)*(1-manip*0.25)*F.legLenMul*(frac>=0.5?F.hindMul:1),1,out,null,'limb',mg);
+          [0,sd*legLat,legDown],legR,L*(1.0+motor*1.4)*(1-manip*0.25)*F.legLenMul*(frac>=0.5?F.hindMul:F.foreMul),1,out,null,'limb',mg);
         // 物理リグ用タグ：depth1=脚本体 / depth2=指（指は脚より先にpushされる）
         let legK=-1;for(let k=before;k<out.strokes.length;k++)if(out.strokes[k].depth===1){legK=k;break;}
         for(let k=before;k<out.strokes.length;k++){const st=out.strokes[k];
@@ -499,13 +567,14 @@ function buildModelMorpho(g,opt){
   /* ---- 頭部・目・顎・体表・尾（動物寄り体軸がある場合） ---- */
   if(bodyPts.length&&!F.noHead){
     const headP=bodyPts[bodyPts.length-1].p,tailP=bodyPts[0].p;
-    out.organs.push({type:'head',p:headP.slice(),dir:[1,0,0],size:size*0.46*(A==='turtle'?0.7:A==='snake'?0.8:A==='frog'?1.25:1),depth:0});
+    out.organs.push({type:'head',p:headP.slice(),dir:[1,0,0],size:size*0.46*(A==='turtle'?0.7:A==='snake'?0.8:A==='frog'?1.25:1)*F.headMul,depth:0});
     // 眼: 脊椎動物・頭足類・節足動物は一対、蠕虫などは神経しだい
-    const pairEyed=['fish','shark','frog','salamander','lizard','snake','turtle','crocodile','bird','mammal','octopus','insect','crab'].includes(A);
+    const pairEyed=['fish','shark','frog','salamander','lizard','snake','turtle','crocodile','bird','mammal','octopus','insect','crab',
+      'trilobite','shrimp','squid','ray','eel','scorpion','butterfly','dinosaur','whale'].includes(A);
     const eN=pairEyed?2:(neural>0.9?2:(neural>0.4?1:0));
     for(let e=0;e<eN;e++){const yy=eN===1?0:(e?1:-1);
       out.organs.push({type:'eye',p:[headP[0]+size*0.32,headP[1]+yy*size*0.28,headP[2]+size*0.22],
-        dir:[1,0,0],size:size*0.145*cellSizeMul('sensor'),depth:0});}
+        dir:[1,0,0],size:size*0.145*cellSizeMul('sensor')*F.eyeMul,depth:0});}
     // 異歯性
     if((jaw>0.35&&!F.noTeeth)||A==='crocodile'||A==='shark'){
       const jn=A==='crocodile'?7:A==='shark'?6:2+Math.floor(jaw*4);
@@ -527,7 +596,7 @@ function buildModelMorpho(g,opt){
       p:[headP[0]-size*0.05,headP[1]+sd*size*0.42,headP[2]+size*0.4],
       dir:[-0.3,sd*0.8,0.6],size:size*(0.18+earBias*0.22),depth:0}));
     // 吻部
-    const muzzleBias=A==='crocodile'?1:['bird','frog','turtle','snake','insect','spider','crab','snail','octopus','fish','shark'].includes(A)?0:clamp(jaw*0.5+g[9]*0.2-uprightness*0.5);
+    const muzzleBias=A==='crocodile'?1:['bird','frog','turtle','snake','insect','spider','crab','snail','octopus','fish','shark','trilobite','shrimp','squid','ray','eel','scorpion','centipede','butterfly','whale'].includes(A)?0:clamp(jaw*0.5+g[9]*0.2-uprightness*0.5);
     if(muzzleBias>0.2)out.organs.push({type:A==='crocodile'?'snout':'muzzle',p:[headP[0]+size*0.35,headP[1],headP[2]+size*0.1],
       dir:[1,0,-0.15],size:size*(0.22+muzzleBias*0.35)*(A==='crocodile'?1.5:1),depth:0});
     // 髭（鳥類には生えない）
@@ -556,7 +625,7 @@ function buildModelMorpho(g,opt){
         const bi=Math.max(0,Math.min(lastB,Math.floor(rng()*bodyPts.length))),bp=bodyPts[bi];
         const around=rng()*6.283,nx=Math.cos(around),ny=Math.sin(around)*0.6;
         const tan=spineTan(bi);
-        const p=[bp.p[0],bp.p[1]+ny*bp.r*0.88,bp.p[2]+nx*bp.r*0.88];
+        const p=[bp.p[0],bp.p[1]+ny*bp.rw*0.88,bp.p[2]+nx*bp.rh*0.88];   // 平たい体でも体表に沿わせる
         let dir;
         if(integType==='scale') dir=[-tan[0]*0.4,ny*0.8-tan[1]*0.4,nx*0.8-tan[2]*0.4];
         else if(integType==='feather') dir=[-tan[0]*0.98,-tan[1]*0.98+ny*0.09,-tan[2]*0.98+nx*0.09];
@@ -576,7 +645,7 @@ function buildModelMorpho(g,opt){
       for(let ii=0;ii<spotCount;ii++){
         const bi=Math.max(0,Math.min(bodyPts.length-1,Math.floor(rng()*bodyPts.length))),bp=bodyPts[bi];
         const around=(rng()-0.5)*1.7,nx=Math.cos(around),ny=Math.sin(around)*0.6;
-        out.organs.push({type:'marking',p:[bp.p[0],bp.p[1]+ny*bp.r*0.9,bp.p[2]+nx*bp.r*0.95],
+        out.organs.push({type:'marking',p:[bp.p[0],bp.p[1]+ny*bp.rw*0.9,bp.p[2]+nx*bp.rh*0.95],
           dir:[nx*0.3,ny,nx*0.9+0.3],size:spotSize*(0.7+rng()*0.6),depth:1,col:spotCol});
       }
     }
@@ -594,7 +663,7 @@ function buildModelMorpho(g,opt){
           const bp=bodyPts[Math.round(ft*(bodyPts.length-1))];
           for(let a2=-1.25;a2<=1.25;a2+=0.42){
             const yy=Math.sin(a2)*0.92,zz=Math.cos(a2)*0.92;
-            out.organs.push({type:'stripe',p:[bp.p[0],bp.p[1]+yy*bp.r,bp.p[2]+zz*bp.r],
+            out.organs.push({type:'stripe',p:[bp.p[0],bp.p[1]+yy*bp.rw,bp.p[2]+zz*bp.rh],
               dir:[0,0,1],size:bp.r*0.58,depth:1,col:darkCoat});
           }
         }
@@ -603,7 +672,7 @@ function buildModelMorpho(g,opt){
         for(let si=0;si<ns;si++){
           const bp=bodyPts[Math.floor(pr()*bodyPts.length)];
           const a2=(pr()-0.5)*2.3,yy=Math.sin(a2)*0.92,zz=Math.cos(a2)*0.92;
-          out.organs.push({type:'marking',p:[bp.p[0],bp.p[1]+yy*bp.r,bp.p[2]+zz*bp.r],
+          out.organs.push({type:'marking',p:[bp.p[0],bp.p[1]+yy*bp.rw,bp.p[2]+zz*bp.rh],
             dir:[Math.sin(a2)*0.3,yy,zz+0.3],size:bp.r*(0.15+pr()*0.12),depth:1,col:darkCoat});
         }
       }
@@ -611,9 +680,11 @@ function buildModelMorpho(g,opt){
     // 尾
     S.P={maxDepth:1,branchAlong:false,branchProb:1,branchCount:1,branchAngle:0.15,branchRatio:0.78,
       lenRatio:0.62,taper:0.3,minR:size*0.07,fiber:Math.max(1,Math.round(1+g[1]*3)),wiggle:0.1,photo:0,
-      gravity:0.3,apical:false,apicalR:0.8,apicalLen:0.7,phyllo:0.9,strokeKind:'limb',
-      tips:[aquaticOnly>0.5?{type:'fin',prob:1,size:1.6+aquaticOnly*0.8}:A==='bird'?{type:'feather',prob:0,size:1}:spikeTip]};
-    if(!F.noTail){const b0=out.strokes.length;growBranch(S,tailP.slice(),[-1,0,A==='bird'?0.25:0],size*0.3*(A==='snake'?0.9:1),L*(0.8+g[23]*1.2)*F.tailLen,1,out,null,'tail',mg);tagStrokes(out,b0,'tail');}
+      gravity:A==='dinosaur'?0.02:0.3,apical:false,apicalR:0.8,apicalLen:0.7,phyllo:0.9,strokeKind:'limb',
+      tips:[A==='ray'?{type:'spike',prob:1,size:0.9,col:[0.5,0.45,0.38]}:aquaticOnly>0.5?{type:'fin',prob:1,size:1.6+aquaticOnly*0.8}:A==='bird'?{type:'feather',prob:0,size:1}:spikeTip]};
+    if(!F.noTail){const b0=out.strokes.length;growBranch(S,tailP.slice(),[-1,0,A==='bird'?0.25:A==='dinosaur'?0.12:0],size*0.3*(A==='snake'?0.9:1)*F.tailR,L*(0.8+g[23]*1.2)*F.tailLen,1,out,null,'tail',mg);
+      // 獣脚類の尾は腱で固められ、ほぼまっすぐ後ろへ伸びて頭と釣り合う → 胴と一体の剛体として扱う
+      tagStrokes(out,b0,A==='dinosaur'?'stifftail':'tail');}
     if(aquaticOnly>0.55&&!ARCH[A]){
       const mid=bodyPts[Math.floor(bodyPts.length/2)];
       S.P.tips=[{type:'fin',prob:1,size:2.2+aquaticOnly*0.6}];
@@ -664,6 +735,57 @@ function buildModelMorpho(g,opt){
         push({type:'beak',p:[hd.p[0]+size*0.35,hd.p[1],hd.p[2]],dir:[1,0,-0.15],size:size*(0.4+jaw*0.35),col:jaw>0.55?[0.25,0.22,0.2]:[0.95,0.72,0.25]});
         const sh=at(0.72);[-1,1].forEach(sd=>push({type:'wing',p:[sh.p[0],sh.p[1]+sd*sh.rw*0.9,sh.p[2]+sh.rh*0.4],dir:[-0.55,sd*0.85,0.1],size:size*(0.55+motor*0.3),free:1,flap:1}));
         const tl=at(0);for(let k=0;k<5;k++){const a=(k/4-0.5)*0.9;push({type:'feather',p:[tl.p[0],tl.p[1],tl.p[2]],dir:[-1,Math.sin(a),0.25],size:size*0.55,free:1});}break;}
+      // ---- 追加の体制 ----
+      case'trilobite':{   // 触角と、背甲の中央を縦に走る盛り上がった中葉（体節ごとの節）
+        [-1,1].forEach(sd=>push({type:'antenna',p:[hd.p[0]+size*0.2,hd.p[1]+sd*size*0.2,hd.p[2]],dir:[1,sd*0.5,0.1],size:size*0.6}));
+        for(let k=0;k<12;k++){const q=at(0.05+0.9*k/11);push({type:'marking',p:[q.p[0],q.p[1],q.p[2]+q.rh*1.05],dir:[0,0,1],size:q.rw*0.2,depth:1,col:[col[0]*0.75,col[1]*0.75,col[2]*0.75]});}
+        break;}
+      case'shrimp':{   // 長い触角・小さなはさみ・扇形の尾
+        [-1,1].forEach(sd=>{push({type:'antenna',p:[hd.p[0]+size*0.25,hd.p[1]+sd*size*0.1,hd.p[2]+size*0.05],dir:[1,sd*0.35,0.25],size:size*1.6});
+          push({type:'pincer',p:[hd.p[0]+size*0.45,hd.p[1]+sd*hd.rw*0.8,hd.p[2]-hd.rh*0.5],dir:[1,sd*0.25,-0.1],size:size*0.3});});
+        const tl=at(0);for(let k=0;k<5;k++){const a=(k/4-0.5)*1.2;push({type:'fin',p:[tl.p[0]-size*0.15,tl.p[1],tl.p[2]],dir:[-1,Math.sin(a),0],size:size*0.5});}
+        break;}
+      case'squid':{   // 頭から前へ伸びる8本の腕と2本の長い触腕、外套膜の先のひれ
+        S.P={maxDepth:0,branchAlong:false,branchProb:0,branchCount:0,branchAngle:0,branchRatio:0.6,lenRatio:0.6,taper:0.75,minR:size*0.03,
+          fiber:1,wiggle:0.12,photo:0,gravity:0,apical:false,apicalR:0.8,apicalLen:0.7,phyllo:1,strokeKind:'soft',tips:[]};
+        for(let k=0;k<10;k++){const a=k/10*6.283,lng=k===2||k===7,b0=out.strokes.length;
+          growBranch(S,[hd.p[0]+size*0.45,hd.p[1]+Math.cos(a)*size*0.22,hd.p[2]+Math.sin(a)*size*0.22],[1,Math.cos(a)*0.28,Math.sin(a)*0.28],size*0.13,L*(lng?2.2:1.2),0,out,null,'limb',mg);
+          tagStrokes(out,b0,'sqarm');}
+        const tl=at(0.08);[-1,1].forEach(sd=>push({type:'fin',p:[tl.p[0],tl.p[1]+sd*tl.rw,tl.p[2]],dir:[-0.3,sd,0],size:size*0.7}));
+        break;}
+      case'ray':{   // 眼は背側に、口は腹側
+        out.organs.filter(o=>o.type==='eye').forEach((o,i)=>{o.p=[hd.p[0]-size*0.1,hd.p[1]+(i?1:-1)*size*0.3,hd.p[2]+hd.rh+size*0.05];o.dir=[0.3,0,1];});
+        break;}
+      case'eel':{   // 背中に沿った長く低い背びれ
+        for(let k=0;k<9;k++){const q=at(0.08+0.62*k/8);push({type:'fin',p:[q.p[0],q.p[1],q.p[2]+q.rh],dir:[-0.6,0,1],size:size*0.3,dorsal:1});}
+        break;}
+      case'scorpion':{   // 大きなはさみと、背中へ巻き上がる毒針の尾
+        [-1,1].forEach(sd=>push({type:'pincer',p:[hd.p[0]+size*0.7,hd.p[1]+sd*hd.rw*1.1,hd.p[2]],dir:[1,sd*0.4,0.1],size:size*(0.55+armor*0.2)}));
+        const tp=at(0).p,R=L*0.8,n=9,pts=[];
+        for(let i=0;i<=n;i++){const th=i/n*Math.PI*0.85,r=size*(0.3-0.14*i/n);
+          pts.push({p:[tp[0]-R*Math.sin(th),tp[1],tp[2]+R*(1-Math.cos(th))],r,rw:r,rh:r});}
+        out.strokes.push({pts,fiber:2,depth:1,kind:'limb',group:'tail'});
+        const e=pts[n].p;push({type:'spike',p:e.slice(),dir:[0.7,0,-0.7],size:size*0.7,col:[0.35,0.22,0.12],free:1});
+        break;}
+      case'centipede':{   // 触角と、毒をもつ顎肢
+        [-1,1].forEach(sd=>{push({type:'antenna',p:[hd.p[0]+size*0.2,hd.p[1]+sd*size*0.12,hd.p[2]+size*0.05],dir:[1,sd*0.5,0.3],size:size*0.9});
+          push({type:'claw',p:[hd.p[0]+size*0.3,hd.p[1]+sd*size*0.15,hd.p[2]-size*0.08],dir:[1,-sd*0.6,-0.1],size:size*0.25});});
+        break;}
+      case'butterfly':{   // 先が太い触角と、色あざやかな大きな2対のはね
+        [-1,1].forEach(sd=>push({type:'antenna',p:[hd.p[0]+size*0.15,hd.p[1]+sd*size*0.08,hd.p[2]+size*0.15],dir:[1,sd*0.35,0.9],size:size*0.9}));
+        const wc=hsl2rgb([25,48,205,280,350,190][Math.floor(h1*6)],0.8,0.55),wc2=hsl2rgb([25,48,205,280,350,190][Math.floor(h2*6)],0.7,0.45);
+        const th=at(0.62);[0,1].forEach(w=>[-1,1].forEach(sd=>push({type:'membrane',p:[th.p[0]-w*size*0.35,th.p[1]+sd*th.rw*0.5,th.p[2]+th.rh*0.8],
+          dir:[w?-0.55:0.25,sd*0.85,0.15],size:size*(w?0.95:1.2),free:1,flap:1,wide:w?2.1:2.6,hz:9,col:w?wc2:wc})));
+        break;}
+      case'dinosaur':{   // 背中の小さな鱗の列と、大きな頭
+        for(let k=0;k<10;k++){const q=at(0.15+0.75*k/9);push({type:'spike',p:[q.p[0],q.p[1],q.p[2]+q.rh*0.95],dir:[0,0,1],size:q.r*0.22,col:[col[0]*0.7,col[1]*0.7,col[2]*0.7]});}
+        break;}
+      case'whale':{   // 胸びれと、尾の先の水平な尾びれ（フルーク）
+        const f=at(0.75);[-1,1].forEach(sd=>push({type:'fin',p:[f.p[0],f.p[1]+sd*f.rw,f.p[2]-f.rh*0.4],dir:[-0.4,sd,-0.35],size:size*0.75}));
+        const ts=out.strokes.filter(x=>x.group==='tail'&&x.depth===1).pop();
+        if(ts){const e=ts.pts[ts.pts.length-1].p;[-1,1].forEach(sd=>push({type:'fin',p:e.slice(),dir:[-0.5,sd,0],size:size*0.85,free:1}));}
+        if(jaw<0.5)push({type:'marking',p:[hd.p[0]+size*0.1,hd.p[1],hd.p[2]+hd.rh*0.95],dir:[0,0,1],size:size*0.12,col:[0.1,0.1,0.12]});   // 噴気孔
+        break;}
     }
   }
 

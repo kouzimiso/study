@@ -69,7 +69,7 @@ function build(model,opts){
   const sc=opts.scale||1, env=opts.env;
   const S=pt=>({p:[pt.p[0]*sc,pt.p[1]*sc,pt.p[2]*sc],r:pt.r*sc,rw:(pt.rw||pt.r)*sc,rh:(pt.rh||pt.r)*sc});
   const strokes=model.strokes.map(st=>Object.assign({},st,{P:st.pts.map(S)}));
-  const organs=model.organs.map(o=>({type:o.type,p:mul(o.p,sc),dir:o.dir.slice(),size:o.size*sc,col:o.col,flap:o.flap,dorsal:o.dorsal}));
+  const organs=model.organs.map(o=>({type:o.type,p:mul(o.p,sc),dir:o.dir.slice(),size:o.size*sc,col:o.col,flap:o.flap,dorsal:o.dorsal,wide:o.wide,hz:o.hz}));
   const g=model.g;
   const R={model,scale:sc,g,color:model.color,strokes,organs,particles:[],cons:[],legs:[],renderStrokes:[],
     t:0,cycle:0,heading:opts.heading||0,goal:null,vDes:[0,0,0],stats:{},flipT:0};
@@ -295,7 +295,24 @@ function buildChain(R,body){
   for(let k=0;k+2<pts.length;k++)R.cons.push({type:'dist',A:{t:'P',i:k},B:{t:'P',i:k+2},rest:len(sub(pts[k].p,pts[k+2].p)),stiffHz:2+muscle*4});
   R.segLen=len(sub(pts[pts.length-1].p,pts[0].p))/Math.max(1,pts.length-1);
   R.renderStrokes.push({kind:'muscle',group:'body',nodes:pts.map((p,k)=>({a:{t:'P',i:k,l:[0,0,0]},r:p.r,rw:p.rw,rh:p.rh})),ellipse:true});
-  R.strokes.forEach(s=>{if(s===body)return;
+  // 長い尾・イカの腕: 胴の最寄り質点からぶら下がる質点チェーン（胴の端に剛付けすると、体が曲がったときに大きく振れて地面に潜る）
+  const hang=new Set();
+  R.strokes.forEach(s=>{if(s===body||!((s.group==='tail'&&s.depth===1)||s.group==='sqarm'))return;
+    hang.add(s);
+    const sp=resample(s.P,Math.max(2,Math.min(5,s.P.length-1)));
+    let j=0,bd=Infinity;for(let k=0;k<pts.length;k++){const d=len(sub(sp[0].p,pts[k].p));if(d<bd){bd=d;j=k;}}
+    const j2=j===0?Math.min(1,pts.length-1):j-1;
+    const chain=[j];
+    sp.slice(1).forEach((pt,k)=>{const m=RHO*Math.PI*pt.r*pt.r*Math.max(pt.r,len(sub(pt.p,sp[k].p)));
+      R.particles.push({x:pt.p.slice(),px:pt.p.slice(),v:[0,0,0],r:pt.r,m,w:1/m,kind:'tail',rest:pt.p.slice(),contact:false,prevI:chain[chain.length-1],nextI:null});
+      const id=R.particles.length-1;if(chain.length>1)R.particles[chain[chain.length-1]].nextI=id;chain.push(id);});
+    const rp=id=>R.particles[id].rest;
+    for(let k=0;k<chain.length-1;k++)R.cons.push({type:'dist',A:{t:'P',i:chain[k]},B:{t:'P',i:chain[k+1]},rest:len(sub(rp(chain[k]),rp(chain[k+1]))),alpha:0});
+    const full=[j2].concat(chain);
+    for(let k=0;k+2<full.length;k++)R.cons.push({type:'dist',A:{t:'P',i:full[k]},B:{t:'P',i:full[k+2]},rest:len(sub(rp(full[k]),rp(full[k+2]))),stiffHz:2+muscle*4});
+    R.renderStrokes.push({kind:s.kind,group:s.group,nodes:chain.map((id,k)=>({a:{t:'P',i:id,l:[0,0,0]},r:sp[k].r}))});
+  });
+  R.strokes.forEach(s=>{if(s===body||hang.has(s))return;
     R.renderStrokes.push({kind:s.kind,group:s.group||'decor',nodes:s.P.map(p=>({a:nearestAnchor(R,p.p,null),r:p.r,rw:p.rw,rh:p.rh})),ellipse:s.group==='belly'});});
   R.organs.forEach(o=>{o.a=organAnchor(R,o);o.dirL=dirToLocal(R,o.a,o.dir);});
   R.totalMass=R.particles.reduce((a,p)=>a+p.m,0);
@@ -414,7 +431,8 @@ function maxSpeed(R){
 function center(R){
   if(R.tb)return R.tb.x;
   if(!R.particles.length)return R.origin?R.origin.slice():[0,0,0];   // 固着（植物）は根元
-  let c=[0,0,0];R.particles.forEach(p=>c=add(c,p.x));return mul(c,1/R.particles.length);
+  const n=R.chainN||R.particles.length;   // 遊泳チェーンは胴の質点だけで中心を取る（尾・腕の質点は含めない）
+  let c=[0,0,0];for(let i=0;i<n;i++)c=add(c,R.particles[i].x);return mul(c,1/n);
 }
 
 function substep(R,h){
@@ -591,11 +609,11 @@ function undulate(R,h){
 
 // 質点の接地と摩擦（静止/動摩擦, 蠕虫は異方性）
 function contactParticle(R,p,i,h){
-  const z0=R.gz(p.x[0],p.x[1]);
-  if(z0+p.r-p.x[2]<=-p.r*0.15){p.contact=false;return;}       // 高速判定（地面から十分離れている）
+  const z0=R.gz(p.x[0],p.x[1]),pr=p.rh||p.r;   // 胴の断面が楕円なら、地面との接触は高さ方向の半径で判定する（エイのような平たい体）
+  if(z0+pr-p.x[2]<=-pr*0.15){p.contact=false;return;}       // 高速判定（地面から十分離れている）
   const e=R.env(p.x[0],p.x[1]);
-  const pen=(e.z+p.r-p.x[2])*e.n[2];
-  p.contact=pen>-p.r*0.15;
+  const pen=(e.z+pr-p.x[2])*e.n[2];
+  p.contact=pen>-pr*0.15;
   if(pen<=0)return;
   p.x=add(p.x,mul(e.n,pen));p.fn+=pen*p.m/(h*h);
   let dx=sub(p.x,p.px);dx=sub(dx,mul(e.n,dot(dx,e.n)));

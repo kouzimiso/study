@@ -163,7 +163,7 @@ function organColor(o,col){const[r,g,b]=col,k=o.type;
     case'shell':case'carapace':case'cap':case'petal':case'flower':case'polyp':return o.col||[r*.8,g*.7,b*.5];
     case'bell':return[Math.min(1,r*1.1+.1),Math.min(1,g*1.1+.1),Math.min(1,b*1.1+.12)];
     case'wing':return[r*.85,g*.85,b*.85];
-    case'membrane':return[.82,.86,.9];
+    case'membrane':return o.col||[.82,.86,.9];
     case'beak':return o.col||[.95,.72,.25];
     case'antenna':return[r*.35,g*.3,b*.28];
     case'tongue':return[.78,.15,.25];
@@ -327,9 +327,9 @@ class CreatureLayer{
         case'cap':put(this.ellip,s*1.0,s*.42,s*1.0,s*.15);put(this.ellip,s*.92,s*.08,s*.92,-s*.02);break;                       // キノコの傘とひだ
         case'bell':this.jelly.push(T3(v3.mul(B[0],s)),T3(v3.mul(B[1],s*.75)),T3(v3.mul(B[2],s)),T3(p),col);break;              // クラゲの傘（半透明）
         case'wing':case'membrane':{   // 翼・翅: 飛べる個体は羽ばたく
-          const fl=o.flap&&R.canFly?Math.sin(t*(o.type==='membrane'?26:9)+seed*6.283)*.55:0;
+          const fl=o.flap&&R.canFly?Math.sin(t*(o.hz||(o.type==='membrane'?26:9))+seed*6.283)*.55:0;
           const d2=v3.norm(v3.add(dirW,v3.mul(upRef,fl))),B2=perpFrame(d2,upRef);
-          const pool=this.flat,ws=o.type==='wing'?[s*.32,s*1.35,s*.05]:[s*.28,s*1.1,s*.02];
+          const pool=this.flat,ws=o.type==='wing'?[s*.32,s*1.35,s*.05]:[s*.28*(o.wide||1),s*1.1,s*.02];
           pool.push(T3(v3.mul(B2[0],ws[0])),T3(v3.mul(B2[1],ws[1])),T3(v3.mul(B2[2],ws[2])),T3(v3.add(p,v3.mul(d2,ws[1]*.9))),col);break;}
         case'beak':put(this.cone,s*.3,s*1.05,s*.26);break;
         case'snout':put(this.ellip,s*.3,s*1.1,s*.17,s*.9);break;   // ワニの細長い吻

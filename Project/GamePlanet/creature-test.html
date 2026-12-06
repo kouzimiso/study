@@ -370,7 +370,7 @@ test('段階4（刺胞動物）はクラゲ・イソギンチャク・サンゴ�
   const j=evoModel(EREF(),4);assert(j.plan==='jellyfish'&&j.strokes.filter(x=>x.group==='cilia').length>=8&&j.organs.some(o=>o.type==='bell'),'泳ぐ系統はクラゲ（傘と触手）');});
 test('段階5（左右相称動物）は肢のない蠕虫',()=>{const m=evoModel(EREF(),5),p=parts(m);assert(m.plan==='worm'&&p.legs===0,m.plan+' '+JSON.stringify(p));});
 test('段階6（カンブリア爆発）は魚（ひれ・肢なし）、装甲の系統はカニ・エビ（はさみ）',()=>{const f=evoModel(EREF(),6),a=evoModel(genome({0:.6,1:.75,2:.6,3:.8,4:.7,5:.6,7:.7,9:.7,10:.7,16:.5,17:.6}),6);
-  assert(f.plan==='fish'&&parts(f).legs===0&&parts(f).fins>0&&a.plan==='crab'&&a.organs.some(o=>o.type==='pincer'),f.plan+'/'+a.plan);});
+  assert(f.plan==='fish'&&parts(f).legs===0&&parts(f).fins>0&&['crab','shrimp'].includes(a.plan)&&a.organs.some(o=>o.type==='pincer'),f.plan+'/'+a.plan);});
 test('段階7（四肢動物の祖先）はカエル・イモリ型の4本足、段階8（有羊膜類）はトカゲ型の陸上の四足',()=>{const a=evoModel(EREF(),7),pa=parts(a),b=evoModel(EREF(),8),pb=parts(b);
   assert(['frog','salamander'].includes(a.plan)&&pa.legs===4&&b.plan==='lizard'&&pb.legs===4&&pb.fins===0,JSON.stringify({a:a.plan,pa,b:b.plan,pb}));});
 test('ランダムな遺伝子でも、その段階を超える姿にはならない（50個体×各段階）',()=>withRandom(()=>{
@@ -380,7 +380,7 @@ test('ランダムな遺伝子でも、その段階を超える姿にはなら�
       else assert(m.plan!=='microbe','段階'+k+'で微生物の姿');
       if(k<=5)assert(p.legs===0,'段階'+k+'で肢 '+p.legs);
       if(k<=4)assert(p.eyes===0,'段階'+k+'で眼 '+p.eyes);
-      if(k>=7&&k<=8&&!['insect','spider','crab'].includes(m.plan))assert(p.legs<=4,'段階'+k+'で肢 '+p.legs+'（'+m.plan+'）');}}},seeded(77)));
+      if(k>=7&&k<=8&&!['insect','spider','crab','shrimp','scorpion','centipede'].includes(m.plan))assert(p.legs<=4,'段階'+k+'で肢 '+p.legs+'（'+m.plan+'）');}}},seeded(77)));
 test('遺伝子の上限: 原核生物は小さく（体格≤0.06）、制限なし（段階9）では変わらない',()=>{const g=genome({16:.9,4:.9,1:.9});const a=Evo.constrain(Float32Array.from(g),0),b=Evo.constrain(Float32Array.from(g),9);
   assert(a[16]<=.06+1e-6&&a[4]<=.2+1e-6&&b[16]===g[16]&&b[4]===g[4],JSON.stringify([a[16],a[4],b[16],g[16]]));});
 test('次の段階の条件: 酸素が足りなければ進めない（左右相称動物には酸素2%）',()=>{const g=Evo.constrain(EREF(),4);
@@ -402,43 +402,49 @@ test('進化段階による繁殖様式: 単細胞〜群体は分裂、有羊膜
 test('段階が上がるほどエネルギーの使い方がうまい（真核化の利得には酸素が要る）',()=>{
   assert(Evo.efficiency(1,0)===1&&Evo.efficiency(1,.05)>1.2&&Evo.efficiency(8,.2)>Evo.efficiency(4,.2));});
 
-group('生物の体制（アーキタイプ）— クラゲ・魚・カニ・昆虫・カエル・トカゲ・鳥・哺乳類・樹木・キノコ…');
+group('生物の体制（アーキタイプ）— クラゲ・三葉虫・魚・イカ・昆虫・カエル・恐竜・鳥・クジラ・樹木・キノコ…');
 const ARCH_KEYS=Object.keys(CreatureEngine.ARCH);
 const rigOf=m=>Rig.create(m,{scale:1,x:0,y:0,heading:0,env:()=>({z:0,n:[0,0,1],water:null})});
 test('すべての体制（'+ARCH_KEYS.length+'種）が作れて、物理リグで1秒動かせる',()=>withRandom(()=>{const g=EREF();
   ARCH_KEYS.forEach(k=>{const m=CreatureEngine.build(g,{arch:k});assert(m.plan===k,k+'→'+m.plan);const R=rigOf(m);Rig.setGoal(R,30,0);for(let i=0;i<30;i++)Rig.step(R,1/30);
     assert(Rig.center(R).every(Number.isFinite),k+': 座標が数値でない');});},seeded(3)));
 test('動き方が体制に合う（固着・浮遊・這う・脚で歩く）',()=>{const g=EREF(),mode=k=>rigOf(CreatureEngine.build(g,{arch:k})).mode;
-  ['tree','grass','flower','cactus','fern','mushroom','anemone','coral','sponge'].forEach(k=>assert(mode(k)==='plant',k+' は固着: '+mode(k)));
+  ['tree','palm','moss','grass','flower','cactus','fern','mushroom','anemone','coral','sponge'].forEach(k=>assert(mode(k)==='plant',k+' は固着: '+mode(k)));
   assert(mode('jellyfish')==='float','クラゲは浮遊: '+mode('jellyfish'));
-  ['snake','snail','worm'].forEach(k=>assert(mode(k)==='chain',k+' は這う: '+mode(k)));
-  ['octopus','starfish','crab','insect','spider','frog','lizard','turtle','crocodile','bird','mammal'].forEach(k=>assert(mode(k)==='legged',k+' は脚/腕で歩く: '+mode(k)));});
-test('脚の数: 昆虫6・クモ8・カニ8・鳥2・四足動物4・ヘビ0、タコ8腕・ヒトデ5腕',()=>{const g=EREF(),P=k=>parts(CreatureEngine.build(g,{arch:k}));
-  const want={insect:6,spider:8,crab:8,bird:2,frog:4,lizard:4,turtle:4,crocodile:4,mammal:4,snake:0};
+  ['snake','snail','worm','eel','ray','squid','whale','fish'].forEach(k=>assert(mode(k)==='chain',k+' は這う: '+mode(k)));
+  ['octopus','starfish','crab','shrimp','trilobite','insect','butterfly','spider','scorpion','centipede','frog','lizard','turtle','crocodile','dinosaur','bird','mammal'].forEach(k=>assert(mode(k)==='legged',k+' は脚/腕で歩く: '+mode(k)));});
+test('脚の数: 昆虫・チョウ6・クモ・サソリ8・カニ8・エビ・三葉虫10・ムカデ20・鳥2・四足動物4・ヘビ・クジラ0、タコ8腕・ヒトデ5腕',()=>{const g=EREF(),P=k=>parts(CreatureEngine.build(g,{arch:k}));
+  const want={insect:6,butterfly:6,spider:8,scorpion:8,crab:8,shrimp:10,trilobite:10,centipede:20,bird:2,frog:4,lizard:4,turtle:4,crocodile:4,mammal:4,dinosaur:4,snake:0,whale:0,eel:0};
   for(const k in want)assert(P(k).legs===want[k],k+' の脚 '+P(k).legs);
   assert(P('octopus').arms===8&&P('starfish').arms===5,'腕 '+P('octopus').arms+'/'+P('starfish').arms);});
 test('体制ごとの特徴的な器官がある',()=>{const g=EREF(),has=(k,t)=>CreatureEngine.build(g,{arch:k}).organs.some(o=>o.type===t);
-  const want={snail:'shell',turtle:'carapace',bird:'beak',insect:'antenna',crab:'pincer',mushroom:'cap',jellyfish:'bell',tree:'foliage',flower:'flower',snake:'tongue',coral:'polyp'};
+  const want={snail:'shell',turtle:'carapace',bird:'beak',insect:'antenna',crab:'pincer',mushroom:'cap',jellyfish:'bell',tree:'foliage',flower:'flower',snake:'tongue',coral:'polyp',
+    trilobite:'antenna',shrimp:'antenna',scorpion:'pincer',centipede:'antenna',butterfly:'membrane',whale:'fin',eel:'fin',palm:'leaf',moss:'leaf'};
   for(const k in want)assert(has(k,want[k]),k+' に '+want[k]+' がない');
+  const sc=CreatureEngine.build(g,{arch:'scorpion'});assert(sc.strokes.some(x=>x.group==='tail')&&sc.organs.some(o=>o.type==='spike'),'サソリに毒針の尾がない');
+  const sq=CreatureEngine.build(g,{arch:'squid'});assert(sq.strokes.filter(x=>x.group==='sqarm').length===10,'イカの腕が10本でない');
+  const dn=parts(CreatureEngine.build(g,{arch:'dinosaur'})),dr=rigOf(CreatureEngine.build(g,{arch:'dinosaur'}));
+  assert(dr.legs.filter(l=>!l.arm).length===2,'恐竜は後ろ脚の二足で立つ: 支持脚 '+dr.legs.length);
   assert(has('bird','wing'),'鳥に翼がない');
   const fr=CreatureEngine.build(g,{arch:'frog'});assert(!fr.strokes.some(x=>x.group==='tail'),'カエルに尾がある');});
 test('飛べるのは翼のある鳥・昆虫だけ',()=>{const fast=genome({17:.9,16:.3,4:.7,7:.7,2:.6,0:.6});
-  assert(CreatureEngine.build(fast,{arch:'bird'}).canFly&&CreatureEngine.build(fast,{arch:'insect'}).canFly,'速い鳥・昆虫が飛べない');
-  ['lizard','mammal','fish','frog'].forEach(k=>assert(!CreatureEngine.build(fast,{arch:k}).canFly,k+' が飛ぶ'));});
-test('遺伝子だけで（段階の制限なし）20種類以上の体制が現れる（ランダム3000個体）',()=>withRandom(()=>{const c={};
+  assert(CreatureEngine.build(fast,{arch:'bird'}).canFly&&CreatureEngine.build(fast,{arch:'insect'}).canFly&&CreatureEngine.build(fast,{arch:'butterfly'}).canFly,'速い鳥・昆虫・チョウが飛べない');
+  ['lizard','mammal','fish','frog','dinosaur','whale','scorpion'].forEach(k=>assert(!CreatureEngine.build(fast,{arch:k}).canFly,k+' が飛ぶ'));});
+test('遺伝子だけで（段階の制限なし）30種類以上の体制が現れる（ランダム3000個体）',()=>withRandom(()=>{const c={};
   for(let i=0;i<3000;i++){const g=new Float32Array(24).map(()=>Math.random());c[CreatureEngine.build(g).plan]=1;}
-  const n=Object.keys(c).length;assert(n>=20,n+' 種類: '+Object.keys(c).join(','));},seeded(11)));
+  const n=Object.keys(c).length;assert(n>=30,n+' 種類: '+Object.keys(c).join(','));},seeded(11)));
 test('進化段階で現れる体制が限られる（段階4: 刺胞動物、6: 海の動物、7: 両生類・昆虫・クモ、9: 鳥・哺乳類…）',()=>withRandom(()=>{
   const ok={3:['sponge','mushroom','seaweed'],4:['jellyfish','anemone','coral','mushroom','seaweed'],5:['worm','mushroom','seaweed'],
-    6:['fish','shark','crab','snail','octopus','starfish','mushroom','seaweed'],7:['frog','salamander','insect','spider','crab','mushroom','grass','fern','tree','seaweed'],
-    8:['lizard','insect','spider','crab','mushroom','grass','fern','tree','seaweed']};
+    6:['fish','shark','ray','eel','crab','shrimp','trilobite','snail','octopus','squid','starfish','mushroom','seaweed'],
+    7:['frog','salamander','insect','spider','scorpion','centipede','crab','shrimp','mushroom','grass','moss','fern','tree','seaweed'],
+    8:['lizard','insect','spider','scorpion','centipede','crab','shrimp','mushroom','grass','moss','fern','tree','seaweed']};
   const seen={};
   for(let i=0;i<300;i++){const g=new Float32Array(24).map(()=>Math.random());
     for(const k in ok){const gk=Evo.constrain(Float32Array.from(g),+k),m=Evo.build(gk,+k);if(m.plan==='microbe')continue;
       assert(ok[k].includes(m.plan),'段階'+k+'で '+m.plan);seen[k+m.plan]=1;}}
-  ['4jellyfish','6fish','6crab','7frog','7insect','8lizard'].forEach(x=>assert(seen[x],x+' が一度も現れない'));
+  ['4jellyfish','6fish','6crab','6trilobite','6shrimp','7frog','7insect','7centipede','8lizard'].forEach(x=>assert(seen[x],x+' が一度も現れない'));
   const nine={};for(let i=0;i<600;i++){const g=new Float32Array(24).map(()=>Math.random());nine[Evo.build(Evo.constrain(g,9),9).plan]=1;}
-  ['bird','mammal','snake','turtle','crocodile','flower','cactus'].forEach(x=>assert(nine[x],'段階9で '+x+' が現れない'));},seeded(13)));
+  ['bird','mammal','snake','turtle','crocodile','flower','cactus','dinosaur','butterfly','palm'].forEach(x=>assert(nine[x],'段階9で '+x+' が現れない'));},seeded(13)));
 
 group('3D描画（CreatureRender3D.js / CreatureRig.js / CreatureEngine.js）');
 test('全プリセットで形態を生成し、物理リグを作って1秒動かせる',()=>{PRESET_KEYS.forEach(k=>{const m=CreatureEngine.build(PRESETS[k].g());
