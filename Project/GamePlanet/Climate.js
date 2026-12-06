@@ -27,10 +27,10 @@ const Climate=(function(){
     {id:'earth', name:'地球',   desc:'太陽から1天文単位。海が7割',            seed:42,  starL:1,   dist:1,    ocean:.70, outgas:1,
      // 史実の出来事（地球だけ）。from〜to は「何年前」。新原生代に超大陸が低緯度で分裂し、風化が急に強まって全球凍結した
      // （スターティアン 7.17〜6.60億年前、マリノアン 6.50〜6.35億年前。Hoffman et al. 1998; Rooney et al. 2015）
-     history:[{from:7.17e8,to:6.60e8,wBoost:6},{from:6.50e8,to:6.35e8,wBoost:6}]},
+     history:[{from:7.17e8,to:6.60e8,wBoost:8},{from:6.50e8,to:6.35e8,wBoost:8}]},
     {id:'aqua',  name:'アクア', desc:'陸がほとんどない海洋惑星',              seed:7,   starL:1,   dist:1,    ocean:.94, outgas:1},
     {id:'arida', name:'アリダ', desc:'水が少ない乾いた惑星。海は盆地だけ',    seed:123, starL:1,   dist:1,    ocean:.22, outgas:1.2},
-    {id:'frigia',name:'フリギア',desc:'恒星から遠く、凍りつきやすい',          seed:271, starL:1,   dist:1.18, ocean:.65, outgas:1},
+    {id:'frigia',name:'フリギア',desc:'恒星から遠い寒冷な星。活発な火山が凍結を防ぐ',seed:271, starL:1,   dist:1.15, ocean:.65, outgas:1.7},
     {id:'calda', name:'カルダ', desc:'恒星に近く、熱い。後半は灼熱になる',    seed:314, starL:1,   dist:.88,  ocean:.60, outgas:1},
     {id:'rubra', name:'ルブラ', desc:'暗い恒星のすぐ近くを回る、火山の多い星',seed:99,  starL:.45, dist:.66,  ocean:.55, outgas:1.8},
   ];
@@ -45,14 +45,14 @@ const Climate=(function(){
   let P=PLANETS[0],useHistory=true;   // useHistory: 星の history（史実の出来事）を起こすか
   // T: 地表の全球平均気温（マグマの熱を含む） Tgh: 収支だけの気温 ice: 氷に覆われた割合
   const S={pCO2:10,T:1200,Tgh:40,ice:0,alb:.3,D:45,magma:1200,Tboil:160,flux:1,lum:.71,snowball:false,
-           landFrac:.3,landBio:0,ch4:.55,weather:0,outgas:1,wBoost:1,dF:0};
+           landFrac:.3,landBio:0,ch4:.55,weather:0,weatherLand:0,outgas:1,wBoost:1,dF:0};
 
   // 恒星の明るさ（Gough 1981）。simY は「何年前か」（負は未来）
   function luminosity(simY){return P.starL/(1+.4*(simY/1e9)/4.57);}
   function magmaHeat(simY){return 1200*Math.exp(-Math.max(0,4.6e9-simY)/30e6);}
   function forcingCO2(p){const x=Math.log(Math.max(p,1e-7)/C0);return 5.35*x+(x>0?.5*x*x:0);}
   // ゲーム内の CH4（0.02〜0.55）を ppm に換算: 太古代で約1000ppm、現在で約1ppm
-  function forcingCH4(ch4){const ppm=1000*Math.pow(clamp(ch4,0,1)/.55,2);return 2.8*(Math.log(1+ppm)-Math.log(2.32));}   // 1000ppm で約10℃ぶん。大酸化で CH4 が消えると全球凍結の引き金になる
+  function forcingCH4(ch4){const ppm=1000*Math.pow(clamp(ch4,0,1)/.55,2);return 4.6*(Math.log(1+ppm)-Math.log(2.32));}   // 1000ppm で約28 W/m²。CH4 単独の文献値（約10 W/m²）より強い: エタンなど CH4 由来の気体のぶんを含め、大酸化で全球凍結が起きる強さに合わせた
   // 赤道と極の温度差（暖かい時代ほど小さい）
   function gradient(T){return 45*clamp(1-(T-15)/80,.5,1.25);}
   // 氷に覆われる面積の割合。緯度φの気温 = T + D·(1/3 − sin²φ)
@@ -70,6 +70,9 @@ const Climate=(function(){
     return .75*S.wBoost*fl*fbio*Math.pow(r,.3)*Math.exp((Math.min(T,90)-15)/13.7)*(1-ice)
           +.25*Math.pow(r,.2)*Math.exp((Math.min(T,90)-15)/25)*(1-ice*.9);
   }
+  // 陸の風化だけ（現在の地球で1）。海へ流れ込むリンの量の目安として Ocean.js が使う
+  function landWeathering(p,T,ice){const r=p/C0,fl=S.landFrac/.30,fbio=(1+1.5*S.landBio)/(1+1.5*.25);
+    return S.wBoost*fl*fbio*Math.pow(r,.3)*Math.exp((Math.min(T,90)-15)/13.7)*(1-ice);}
   // ある気温のもとで、火山の放出とつり合う CO2
   function co2Equilibrium(V,T,ice){let lo=Math.log(1e-5),hi=Math.log(100);
     for(let k=0;k<40;k++){const m=(lo+hi)/2;if(weathering(Math.exp(m),T,ice)>V)hi=m;else lo=m;}
@@ -81,7 +84,11 @@ const Climate=(function(){
   function step(dY,simY,surf){
     if(surf){if(surf.landFrac!=null)S.landFrac=surf.landFrac;if(surf.landBio!=null)S.landBio=surf.landBio;if(surf.ch4!=null)S.ch4=surf.ch4;}
     S.wBoost=surf&&surf.wBoost!=null?surf.wBoost:1;S.dF=surf&&surf.dF||0;
-    if(P.history&&useHistory)P.history.forEach(h=>{if(simY<=h.from&&simY>h.to){if(h.wBoost)S.wBoost*=h.wBoost;if(h.dF)S.dF+=h.dF;}});
+    // 史実の出来事は、期間のうち「一度凍って解けるまで」だけ効かせる。期間いっぱい効かせると、解けた直後にもう一度凍る
+    if(P.history&&useHistory)P.history.forEach(h=>{if(simY<=h.from&&simY>h.to){
+      if(S.snowball)h.froze=true;else if(h.froze)h.done=true;
+      if(h.done)return;
+      if(h.wBoost)S.wBoost*=h.wBoost;if(h.dF)S.dF+=h.dF;}});
     if(surf&&surf.pulse)S.pCO2=clamp(S.pCO2+surf.pulse,1e-5,100);
     S.lum=luminosity(simY);S.flux=S.lum/(P.dist*P.dist);S.magma=magmaHeat(simY);
     S.outgas=P.outgas*Math.exp(Math.max(0,simY/1e9)/3);          // 昔ほど地球内部が熱く、火山が活発
@@ -90,6 +97,7 @@ const Climate=(function(){
     S.Tgh=solveT(S.flux,F,S.Tgh);S.T=S.Tgh+S.magma;
     S.ice=S.magma>50?0:iceFrac(S.Tgh);S.alb=albedo(S.ice);S.D=gradient(S.Tgh);
     S.snowball=S.ice>.9;
+    S.weatherLand=S.T<S.Tboil?landWeathering(S.pCO2,S.Tgh,S.ice):0;
     if(dY>0){
       const wet=S.T<S.Tboil;                                       // 液体の水がなければ風化は起きない
       // 火山が出せる量の上限（bar）。全球凍結中は氷の下の海にも溶けるので、大気にたまるのは遅い
@@ -117,6 +125,7 @@ const Climate=(function(){
   function co2Label(){const p=S.pCO2;return p>=.1?p.toFixed(1)+'気圧':p>=.001?(p*100).toFixed(1)+'%':Math.round(p*1e6)+'ppm';}
   function reset(planet,simY){
     if(planet)P=planet;
+    if(P.history)P.history.forEach(h=>{h.froze=h.done=false;});
     Object.assign(S,{pCO2:10,Tgh:40,ice:0,snowball:false,landFrac:.3,landBio:0,ch4:.55,wBoost:1,dF:0});
     step(0,simY==null?4.6e9:simY);
   }
