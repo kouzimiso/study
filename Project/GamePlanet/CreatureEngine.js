@@ -190,7 +190,8 @@ function buildModelMorpho(g){
   const spikeTip={type:'spike',prob:Math.min(1,toxin*1.2),size:0.7*cellSizeMul('toxin'),col:spikeCol};
 
   const builtAsMicrobe=microScale>0.55;
-  const axisLen=L*(0.9+elongation*1.6+g[16]*1.4+sessility*0.6);
+  // 魚型は体高の3〜4倍の体長にする（紡錘形。短いと球に見える）
+  const axisLen=Math.max(L*(0.9+elongation*1.6+g[16]*1.4+sessility*0.6),finned?size*(0.55+elongation*0.55)*5.5:0);
   const axisR=size*(0.32+sessility*0.28);
   const bodyPts=[];
 
@@ -205,7 +206,7 @@ function buildModelMorpho(g){
     out.organs.push({type:'core',p:[0,0,size*0.6],dir:[0,0,1],size:size*0.7,depth:0});
   }else if(sessility<=0.5){
     // 動物寄り体軸：明示的な点列
-    const nBody=Math.max(hasNeck?9:4,segN+2);   // 首を表すには点数が要る
+    const nBody=Math.max(hasNeck||finned?9:4,segN+2);   // 首や魚の紡錘形を表すには点数が要る
     // 姿勢傾斜：直立傾向ほど尾側(股関節)を支点に頭側を持ち上げる
     const standAngle=uprightness*1.0,csA=Math.cos(standAngle),snA=Math.sin(standAngle),
           pivotX=-0.5*axisLen,pivotZ=size*0.9;
@@ -215,11 +216,13 @@ function buildModelMorpho(g){
       // （胸郭に心臓と肺、腰に後肢の筋肉が集まるため）。太さも体長に見合うよう抑える（大型ほどがっしり）
       const chest=Math.exp(-Math.pow((t-0.62)/0.19,2)),hip=Math.exp(-Math.pow((t-0.2)/0.13,2));
       const bulge=hasNeck?(0.5+0.5*chest+0.2*hip)*(0.62+g[16]*0.22):Math.pow(Math.sin(t*Math.PI),0.6+microScale*0.3);
-      let rw=size*(0.35+bulge*0.85)*(0.55+elongation*0.55),rh=rw;
+      // 魚型は紡錘形: 頭の後ろ（t≈0.62）が最も太く、尾へ向かって細い尾柄まで絞り、頭は丸く終わる
+      const fishB=t<0.62?0.1+0.9*Math.pow(Math.sin(t/0.62*Math.PI/2),1.3):Math.pow(Math.cos((t-0.62)/0.38*Math.PI/2),0.6);
+      let rw=finned?size*(0.06+fishB)*(0.55+elongation*0.55):size*(0.35+bulge*0.85)*(0.55+elongation*0.55),rh=rw;
       if(hasNeck)rh*=1+0.18*chest;                                      // 胸は幅より深さがある
-      if(g[32]<0.5){const f=g[32]*2;rw*=(1+f*0.55);rh*=(1-f*0.4);}
+      if(finned){rw*=0.38;rh*=0.75;}                                     // 魚型は左右に平たい（側扁）。体をくねらせて泳ぐための形。断面の遺伝子(g[32])より泳ぎの形が優先
+      else if(g[32]<0.5){const f=g[32]*2;rw*=(1+f*0.55);rh*=(1-f*0.4);}
       else{const f=(g[32]-0.5)*2;rw*=(1.55-f*0.55);rh*=(0.6+f*0.55);}
-      if(finned){rw*=0.6;rh*=1.25;}                                     // 魚型は左右に平たい（側扁）。体をくねらせて泳ぐための形
       const neckT=clamp((t-0.78)/0.22),pelvisT=clamp((0.18-t)/0.18);
       const regionMul=(hasNeck?1-Math.min(1,neckT*1.6)*0.55:1-neckT*neckT*0.5)*(1-pelvisT*pelvisT*0.35);
       rw*=regionMul;rh*=regionMul;
@@ -462,9 +465,10 @@ function buildModelMorpho(g){
     // 尾
     S.P={maxDepth:1,branchAlong:false,branchProb:1,branchCount:1,branchAngle:0.15,branchRatio:0.78,
       lenRatio:0.62,taper:0.3,minR:size*0.07,fiber:Math.max(1,Math.round(1+g[1]*3)),wiggle:0.1,photo:0,
-      gravity:0.3,apical:false,apicalR:0.8,apicalLen:0.7,phyllo:0.9,strokeKind:'limb',
-      tips:[aquaticOnly>0.5?{type:'fin',prob:1,size:exoskeleton?0.7:1.6+aquaticOnly*0.8}:spikeTip]};   // 外骨格の動物の尾は小さな尾扇
-    {const b0=out.strokes.length;growBranch(S,tailP.slice(),[-1,0,0],size*(hasNeck?0.2:0.3),L*(0.8+g[23]*1.2),1,out,null,'tail',mg);tagStrokes(out,b0,'tail');}
+      gravity:finned?0:0.3,apical:false,apicalR:0.8,apicalLen:0.7,phyllo:0.9,strokeKind:'limb',
+      tips:[aquaticOnly>0.5?{type:'fin',prob:1,size:exoskeleton?0.7:finned?4.5:1.6+aquaticOnly*0.8}:spikeTip]};   // 外骨格の動物の尾は小さな尾扇
+    // 魚型の尾は、胴が細く絞られた先の短い尾柄と大きな尾びれ
+    {const b0=out.strokes.length;growBranch(S,tailP.slice(),[-1,0,0],size*(finned?0.09:hasNeck?0.2:0.3),L*(finned?0.3:0.8+g[23]*1.2),1,out,null,'tail',mg);tagStrokes(out,b0,'tail');}
     if(aquaticOnly>0.55&&!exoskeleton){   // 背びれ・対びれは魚型だけ（カニやエビにはない）
       const mid=bodyPts[Math.floor(bodyPts.length/2)];
       S.P.tips=[{type:'fin',prob:1,size:2.2+aquaticOnly*0.6}];
@@ -508,7 +512,7 @@ function buildModelMorpho(g){
       out.organs.push({type:'eye',p:[h.p[0]+size*0.2,h.p[1]+Math.cos(a)*h.r*0.7,h.p[2]+h.r*0.5+Math.sin(a)*h.r*0.5],
         dir:[1,0,0.3],size:size*0.18,depth:0});}}
     // 尾端装飾
-    if(g[23]>0.5){const tl=at(0);out.organs.push({type:g[22]>0.5?'spike':'core',
+    if(g[23]>0.5&&!finned){const tl=at(0);out.organs.push({type:g[22]>0.5?'spike':'core',   // 魚型は尾びれがあるので付けない
       p:[tl.p[0],tl.p[1],tl.p[2]],dir:[-1,0,0],size:size*(0.3+g[23]*0.5),depth:0});}
     // 実状の瘤（植物寄りのみ）
     if(g[14]>0.55&&(sessility>0.3||photo>0.4)){const n=3+Math.floor(g[14]*5);for(let k=0;k<n;k++){
