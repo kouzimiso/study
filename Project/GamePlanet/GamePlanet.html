@@ -1518,6 +1518,8 @@ function favGenome(f){const g=Genome.deserialize(f.g||[]);
 }
 
 function simOrgs(dt){
+  // 年齢の進み方は基準速度（×1万）での暦に合わせる。速度スライダーは生物の計算回数（bioMul）で効く
+  ageRate=effectiveSpeed(simY,SPD_VALS[BIO_BASE])*0.000001;
   const cool=Math.max(0,Math.min(1,1-simY/4.6e9));
   // 単細胞〜群体（進化段階2まで）は個体数上限の6割までしか増えない（多細胞の系統が増える余地を残す。
   // 表示上の個体数の上限のための措置で、実際の微生物は桁違いに多い）
@@ -1547,7 +1549,7 @@ function simOrgs(dt){
   organisms.forEach((o,oi)=>{
     if(!o.alive)return;
     const tr=traits(o.g);
-    o.age+=dt*effectiveSpeed(simY, playerSpeed)*0.000001;
+    o.age+=dt*ageRate;   // 年齢は「生物の時間」で進む（繁殖と同じ時計。速度を上げても寿命と繁殖の釣り合いは変わらない）
     if(o.age>tr.life*Life.lifeFactor(o.g)){rem.push(oi);return;}   // 多産ほど短命（繁殖のコスト）
     const ti=Math.floor(o.u*N)%N,tj=Math.floor(o.v*N)%N,idx=tj*N+ti;
     const nu=NM[idx],w=WM[idx],vo=VM[idx],or2=OM[idx],mb=MB[idx],fg=FG[idx],vr=VR[idx];
@@ -3342,7 +3344,7 @@ function updHUD(){
   const aN = Math.max(0, simY)/4.6e9, cool = 1-aN;
   const ep = getEpoch(simY);
   document.getElementById('ep').textContent=ep+(timeFrozen?' ⏸憑依':'');
-  document.getElementById('yr').textContent=formatClock(effectiveSpeed(simY, playerSpeed))+'  ('+fmtY(simY)+')';
+  document.getElementById('yr').textContent=formatClock(effectiveSpeed(simY, playerSpeed))+'  ('+fmtY(simY)+')  🧬進化×'+(bioMulNow>=10?bioMulNow.toFixed(0):bioMulNow.toFixed(1));
   document.getElementById('tp').textContent=(1500*aN+15*cool).toFixed(0)+'°C 海'+Math.max(0,(cool-.15)*85).toFixed(0)+'% O₂'+(O2*100).toFixed(0)+'%'+(peakCluster>1?' 🔗'+peakCluster:'');
   document.getElementById('hc').textContent=organisms.length+'/'+colonies.length+'拠点';
   let totalMB=0;for(let i=0;i<N*N;i++)totalMB+=MB[i];
@@ -3518,6 +3520,10 @@ document.getElementById('b-dp').addEventListener('click',()=>{const d=document.g
 const SPD_VALS = [1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000];
 const SPD_LBLS = ['×1','×10','×100','×1K','×1万','×10万','×100万','×1000万','×1億'];
 let playerSpeed = SPD_VALS[4]; // デフォルト ×1万
+// 生物の時間の倍率（×1万を基準1。速くするほど1フレームに多くの世代が進む。遅くすると生物もゆっくり）
+const BIO_BASE=4,BIO_MULS=[0.4,0.5,0.65,0.8,1,2.5,6,15,40];
+let bioMulNow=1,ageRate=0;
+function bioMul(){const i=SPD_VALS.indexOf(playerSpeed);return BIO_MULS[i<0?BIO_BASE:i];}
 
 document.getElementById('sl-spd').addEventListener('input', e=>{
   playerSpeed = SPD_VALS[+e.target.value];
@@ -4669,7 +4675,12 @@ function loop(){
     if(terrT > terrInterval){ terrT=0; genTerrain(); terrainTextureDirty=true; }
     const steps = effSpd > 1e9 ? 4 : effSpd > 1e7 ? 3 : effSpd > 1e5 ? 2 : 1;
     const sdt = dt / steps;
-    for(let s=0;s<steps;s++){simMicrobes(sdt);simOrgs(sdt);simColonies(sdt);Disturb.step(sdt);}
+    // 生物の時間: 速度スライダーに合わせて生物（繁殖・成長・老化・進化）の計算を回す回数を増やす。
+    // 以前は暦だけが速くなり、生物は実時間で動いていたため、速度を上げても進化が速くならなかった。
+    // 1フレームの計算が予算（25ms）を超えたら、その回はそこで打ち切る（表示の進化速度に反映）
+    {const B=bioMul(),n=Math.max(1,Math.ceil(B)),bdt=dt*B/n,t0=performance.now();let done=0;
+     for(let s=0;s<n;s++){simMicrobes(bdt);simOrgs(bdt);simColonies(bdt);Disturb.step(bdt);done++;if(performance.now()-t0>25)break;}
+     bioMulNow=B*done/n;}
     if(view===V_MICRO)for(let s=0;s<steps;s++)simMV(sdt);
     updateChemistry(dt,effSpd);
     checkEraEvents();
