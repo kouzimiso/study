@@ -3299,7 +3299,7 @@ function fmtY(sy) {
     if (ad < 1e6)  return 'AD' + (ad/1000).toFixed(0) + '千年';
     return 'AD' + (ad/1e6).toFixed(2) + '百万年';
   }
-  if (sy >= 1e9)  return (sy/1e9).toFixed(2) + '億年前';
+  if (sy >= 1e8)  return (sy/1e8).toFixed(sy>=1e9?1:2) + '億年前';   // 1億 = 1e8（以前は 1e9 で割っていて 45億年前が「4.5億年前」と表示されていた）
   if (sy >= 1e6)  return (sy/1e6).toFixed(1) + '百万年前';
   if (sy >= 1000) return Math.floor(sy/1000) + '千年前';
   return Math.floor(sy) + '年前';
@@ -3344,7 +3344,9 @@ function updHUD(){
   const aN = Math.max(0, simY)/4.6e9, cool = 1-aN;
   const ep = getEpoch(simY);
   document.getElementById('ep').textContent=ep+(timeFrozen?' ⏸憑依':'');
-  document.getElementById('yr').textContent=formatClock(effectiveSpeed(simY, playerSpeed))+'  ('+fmtY(simY)+')  🧬進化×'+(bioMulNow>=10?bioMulNow.toFixed(0):bioMulNow.toFixed(1));
+  // 実際に進んでいる速さ（計算優先で自動的に下げた後の値）を表示する
+  const shownSpd=paused||!effSpdNow?effectiveSpeed(simY, playerSpeed):effSpdNow;
+  document.getElementById('yr').textContent=formatClock(shownSpd)+'  ('+fmtY(simY)+')  🧬進化×'+(bioMulNow>=10?bioMulNow.toFixed(0):bioMulNow.toFixed(1))+(speedLimited>0.5?'  ⚙計算優先で減速中':'');
   document.getElementById('tp').textContent=(1500*aN+15*cool).toFixed(0)+'°C 海'+Math.max(0,(cool-.15)*85).toFixed(0)+'% O₂'+(O2*100).toFixed(0)+'%'+(peakCluster>1?' 🔗'+peakCluster:'');
   document.getElementById('hc').textContent=organisms.length+'/'+colonies.length+'拠点';
   let totalMB=0;for(let i=0;i<N*N;i++)totalMB+=MB[i];
@@ -3521,9 +3523,10 @@ const SPD_VALS = [1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000]
 const SPD_LBLS = ['×1','×10','×100','×1K','×1万','×10万','×100万','×1000万','×1億'];
 let playerSpeed = SPD_VALS[4]; // デフォルト ×1万
 // 生物の時間の倍率（×1万を基準1。速くするほど1フレームに多くの世代が進む。遅くすると生物もゆっくり）
-const BIO_BASE=4,BIO_MULS=[0.4,0.5,0.65,0.8,1,2.5,6,15,40];
-let bioMulNow=1,ageRate=0;
-function bioMul(){const i=SPD_VALS.indexOf(playerSpeed);return BIO_MULS[i<0?BIO_BASE:i];}
+// ×1万より速い設定では速度に比例（×10万=10倍 … ×1億=1万倍）。実際にどこまで回せるかは計算の速さで決まる（計算優先）
+const BIO_BASE=4,BIO_SLOW=[0.4,0.5,0.65,0.8,1];
+let bioMulNow=1,ageRate=0,speedLimited=0,effSpdNow=0;
+function bioMul(){const i=SPD_VALS.indexOf(playerSpeed);if(i>=0&&i<BIO_BASE)return BIO_SLOW[i];return Math.max(1,playerSpeed/SPD_VALS[BIO_BASE]);}
 
 document.getElementById('sl-spd').addEventListener('input', e=>{
   playerSpeed = SPD_VALS[+e.target.value];
@@ -4662,8 +4665,17 @@ function loop(){
   lastT=now;
 
   if(!paused && !timeFrozen){
+    // ---- 計算優先: 先に生物（繁殖・成長・老化・進化）を計算し、計算できた分だけ時間を進める ----
+    // 生物の計算量は速度に比例させる（×1万=1倍、×10万=10倍、×1億=1万倍）。暦1年あたりの進化の量はどの速度でも同じ。
+    // 1フレームの予算（20ms）で計算しきれないときは、計算できた割合だけ暦・大気・地形の進みを落とす
+    //   → 設定が速すぎると、自動的に「計算できる最大の速さ」まで下がる
+    const B=bioMul(),n=Math.max(1,Math.ceil(B)),bdt=dt*Math.min(1,B),t0=performance.now();let done=0;
+    for(let s=0;s<n;s++){simMicrobes(bdt);simOrgs(bdt);simColonies(bdt);Disturb.step(bdt);done++;if(performance.now()-t0>20)break;}
+    const frac=done/n;
+    bioMulNow=Math.min(1,B)*done;
     // CP: 1 day per in-game day
-    const effSpd   = effectiveSpeed(simY, playerSpeed);
+    const effSpd   = effectiveSpeed(simY, playerSpeed)*frac;   // 計算が追いつく分だけの実効速度
+    speedLimited=speedLimited*0.9+(frac<0.98?1:0)*0.1;effSpdNow=effSpd;
     const yearsDelta = effSpd * dt;          // 実効速度(年/秒) × dt(秒)
     CP = Math.min(1e12, CP + yearsDelta * 365);   // 上限拡大：数千万規模のバラマキに対応
     advanceClock(yearsDelta);                // 巨大整数カレンダーを進める
@@ -4675,12 +4687,6 @@ function loop(){
     if(terrT > terrInterval){ terrT=0; genTerrain(); terrainTextureDirty=true; }
     const steps = effSpd > 1e9 ? 4 : effSpd > 1e7 ? 3 : effSpd > 1e5 ? 2 : 1;
     const sdt = dt / steps;
-    // 生物の時間: 速度スライダーに合わせて生物（繁殖・成長・老化・進化）の計算を回す回数を増やす。
-    // 以前は暦だけが速くなり、生物は実時間で動いていたため、速度を上げても進化が速くならなかった。
-    // 1フレームの計算が予算（25ms）を超えたら、その回はそこで打ち切る（表示の進化速度に反映）
-    {const B=bioMul(),n=Math.max(1,Math.ceil(B)),bdt=dt*B/n,t0=performance.now();let done=0;
-     for(let s=0;s<n;s++){simMicrobes(bdt);simOrgs(bdt);simColonies(bdt);Disturb.step(bdt);done++;if(performance.now()-t0>25)break;}
-     bioMulNow=B*done/n;}
     if(view===V_MICRO)for(let s=0;s<steps;s++)simMV(sdt);
     updateChemistry(dt,effSpd);
     checkEraEvents();
