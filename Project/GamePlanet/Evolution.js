@@ -94,8 +94,21 @@ function record(o,grade,simY){
 function reset(){world.max=0;world.first={};world.firstPlant={};world.landPlants=false;}
 // 個体に段階を割り当てる（誕生時に呼ぶ）。parent があれば受け継ぎ、条件がそろえば確率 pAdv で一段進む。
 // parent がない場合は given（散布・移住で運ばれた系統の段階）か 0（自然発生）
+// 突然変異で植物 ↔ 動物（栄養のとり方）が入れ替わった系統は、もう一方の系統の段階をそのまま持ち込まない。
+// 以前は陸上植物（段階7）の子が動物になると、動物の段階5・6を飛ばして段階7の動物になっていた。
+//   植物 → 動物: 動物の世界で到達済みの段階（world.max）まで。単細胞〜群体（0〜2）は共通なのでそこまでは保つ
+//   動物 → 植物: 植物の系統で到達済みの段階まで（同様に 0〜2 は保つ）
+function crossGrade(grade,fromPlant,toPlant){
+  if(fromPlant===toPlant)return grade;
+  const reached=toPlant?Math.max(-1,...Object.keys(world.firstPlant).map(Number)):world.max;
+  const g=Math.min(grade,Math.max(reached,Math.min(grade,2)));
+  // 植物の系統がとる段階は 0,1,2,3,7,9 だけ（海藻→陸上植物→多様化）。その間の値は下の段階へ丸める
+  return toPlant?PLANT_GRADES.filter(v=>v<=g).pop():g;
+}
+const PLANT_GRADES=[0,1,2,3,7,9];
 function assign(o,parent,env,given){
-  let grade=parent&&parent.grade!=null?parent.grade:(given!=null?Math.min(given,isPlant(o.g)?Math.max(world.max,7):world.max):0);
+  let grade=parent&&parent.grade!=null?crossGrade(parent.grade,isPlant(parent.g),isPlant(o.g)):(given!=null?Math.min(given,isPlant(o.g)?Math.max(world.max,7):world.max):0);
+  if(isPlant(o.g))grade=PLANT_GRADES.filter(v=>v<=grade).pop();   // 植物の系統がとる段階に丸める（拠点間の伝播で動物の段階が渡る場合など）
   if(parent&&Math.random()<(env.pAdv!=null?env.pAdv:.1)&&canAdvance(grade,o.g,env))grade=nextGrade(grade,o.g);
   o.grade=grade;constrain(o.g,grade);record(o,grade,env.simY);
   return grade;
@@ -137,6 +150,6 @@ function label(grade,g){const G=GRADES[Math.max(0,Math.min(MAXG,grade|0))];retur
 // 次の段階の条件の説明（パネル表示用）
 function nextReqText(grade,g){const r=reqFor(grade,g);return r?r.txt:'';}
 
-const api={efficiency,GRADES,MAXG,REQ,CAPS,world,onAdvance:null,assign,canAdvance,constrain,nextGrade,phenotype,build,colonyCells,label,nextReqText,reset,record};
+const api={crossGrade,efficiency,GRADES,MAXG,REQ,CAPS,world,onAdvance:null,assign,canAdvance,constrain,nextGrade,phenotype,build,colonyCells,label,nextReqText,reset,record};
 return api;
 })();

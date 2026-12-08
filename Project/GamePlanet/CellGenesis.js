@@ -445,6 +445,8 @@ function predators(w,bodyOf){
 // 大きな塊ほど速く沈む（ストークス則）ので、単独の細胞と小さな塊は捨てられやすい
 function settleSelect(w,bodyOf){
   if(!w.settle||w.t%150!==0)return;
+  // 実験と同じく、培養が十分に増えてから移す（数が少ないうちは捨てない。選んだ塊を移した直後に絶滅しないように）
+  if(w.cells.length<250)return;
   let k=0;
   // 塊ごとに「沈むかどうか」を決める（大きいほど沈みやすい＝残りやすい）
   const seen=new Map();

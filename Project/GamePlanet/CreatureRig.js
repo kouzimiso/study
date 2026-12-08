@@ -575,7 +575,14 @@ function gaitFeet(R,h){
     foot.w=1/foot.m;
     // 遊脚の着地点（Raibert）: 股関節の定位置 + v·T/2 + k(v−v目標)
     const nom=add(tb.x,qrot(tb.q,l.footL));
-    const td=[nom[0]+tb.v[0]*Tst*0.5+0.08*(tb.v[0]-R.vDes[0]),nom[1]+tb.v[1]*Tst*0.5+0.08*(tb.v[1]-R.vDes[1]),0];
+    // 着地点は「進みたい速度」を基準に、その先へ置く（v目標·T立脚/2）。実際の速度との差による補正は小さく制限する。
+    // 以前は実際の速度 v を使っていたため、少しでも後ろへ動くと足が後ろに着き、伸びた脚が胴を後ろへ引いて
+    // さらに後ろへ進む正のフィードバックになった（横に張り出した脚のトカゲ・ワニが後ろ歩き／発散した）
+    const reach=Math.max(R.hipH,l.chainLen||R.hipH)*0.6;
+    let cx=0.08*(tb.v[0]-R.vDes[0]),cy=0.08*(tb.v[1]-R.vDes[1]);const cl=Math.hypot(cx,cy),cmax=reach*0.25;if(cl>cmax){cx*=cmax/cl;cy*=cmax/cl;}
+    let ox=R.vDes[0]*Tst*0.5+cx,oy=R.vDes[1]*Tst*0.5+cy;
+    const ol=Math.hypot(ox,oy);if(ol>reach){ox*=reach/ol;oy*=reach/ol;}
+    const td=[nom[0]+ox,nom[1]+oy,0];
     const s=l.swingS,sm=s*s*(3-2*s),st=l.liftPos||foot.x;
     const e=R.env(td[0],td[1]);
     const p=[st[0]+(td[0]-st[0])*sm,st[1]+(td[1]-st[1])*sm,0];
@@ -627,6 +634,9 @@ function contactParticle(R,p,i,h){
     p.x=sub(p.x,add(mul(tg,f*cf),mul(lat,cl)));return;
   }
   if(p.swing)return;                       // 遊脚は持ち上げ中（摩擦で引きずらない）
+  // 尾は地面を引きずって滑る（静止摩擦で固定しない）。尾は姿勢ばねで地面へ押し付けられるため押し込みが大きく、
+  // 静止摩擦を使うと尾が地面に固定されて胴を後ろへ引き、トカゲ・ワニ・イモリが前に進めなかった
+  if(p.kind==='tail'){p.x=sub(p.x,mul(dx,0.02));return;}   // 1サブステップあたり2%（1フレームで約15%）の滑り摩擦
   if(dl<MU_S*pen)p.x=sub(p.x,dx);
   else p.x=sub(p.x,mul(dx,Math.min(MU_K*pen/dl,1)));
 }
