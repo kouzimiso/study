@@ -423,10 +423,13 @@ test('歩かせても物理が発散しない（全体制×5種類の遺伝子�
     ARCH_KEYS.forEach(k=>{const R=rigOf(CreatureEngine.build(g,{arch:k}));Rig.setGoal(R,40,0);
       for(let i=0;i<150;i++){Rig.step(R,1/30);const c=Rig.center(R);if(!c.every(Number.isFinite)||Math.hypot(c[0],c[1])>1000){bad.push(k+'/'+pk+'@'+i);break;}}});});
   assert(!bad.length,bad.length+'件: '+bad.slice(0,8).join(' '));});
-test('脚を横に張り出す動物（トカゲ・ワニ・イモリ）も目標へ歩ける（後ろ歩き・尾の引っかかりがない）',()=>{const g=genome({17:.9,16:.45,10:.7,22:.15,4:.6,7:.7,1:0,2:.2,20:.1,0:.2});
+test('脚を横に張り出す動物（トカゲ・ワニ・イモリ）も太ももを後ろへ回して歩き、10秒で目標の半分以上進む',()=>{const g=genome({17:.9,16:.45,10:.7,22:.15,4:.6,7:.7,1:0,2:.2,20:.1,0:.2});
   ['lizard','crocodile','salamander','mammal'].forEach(k=>{const R=rigOf(CreatureEngine.build(g,{arch:k}));const G=Math.max(60,R.hipH*8);Rig.setGoal(R,G,0);
     let minX=0;for(let i=0;i<300;i++){Rig.step(R,1/30);minX=Math.min(minX,Rig.center(R)[0]);}const c=Rig.center(R);
-    assert(c[0]>G*0.15&&minX>-G*0.1,k+' が目標へ進まない: x='+c[0].toFixed(1)+'（最小 '+minX.toFixed(1)+'）/ 目標 '+G.toFixed(0));});});
+    assert(c[0]>G*0.5&&minX>-G*0.1,k+' が目標へ進まない: x='+c[0].toFixed(1)+'（最小 '+minX.toFixed(1)+'）/ 目標 '+G.toFixed(0));});});
+test('三葉虫は陸では体重を支えられないが、水中（浮力）では歩ける',()=>{const g=PRESETS.crab.g();
+  const run=water=>{const R=Rig.create(CreatureEngine.build(g,{arch:'trilobite'}),{scale:1,x:0,y:0,heading:0,env:()=>({z:0,n:[0,0,1],water})});Rig.setGoal(R,60,0);for(let i=0;i<300;i++)Rig.step(R,1/30);return Rig.center(R)[0];};
+  const land=run(null),sea=run(100);assert(sea>30&&sea>land+20,'水中 '+sea.toFixed(1)+' / 陸上 '+land.toFixed(1));});
 test('動き方が体制に合う（固着・浮遊・這う・脚で歩く）',()=>{const g=EREF(),mode=k=>rigOf(CreatureEngine.build(g,{arch:k})).mode;
   ['tree','palm','moss','grass','flower','cactus','fern','mushroom','anemone','coral','sponge'].forEach(k=>assert(mode(k)==='plant',k+' は固着: '+mode(k)));
   assert(mode('jellyfish')==='float','クラゲは浮遊: '+mode('jellyfish'));
