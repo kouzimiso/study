@@ -1518,20 +1518,24 @@ function favGenome(f){const g=Genome.deserialize(f.g||[]);
 }
 
 function simOrgs(dt){
-  // 年齢の進み方は基準速度（×1万）での暦に合わせる。速度スライダーは生物の計算回数（bioMul）で効く
-  ageRate=effectiveSpeed(simY,SPD_VALS[BIO_BASE])*0.000001;
+  // 年齢は「生物の時間」で一定の速さで進む（時代によらない）。速度スライダーは生物の計算回数（bioMul）で効く。
+  // 以前は暦に合わせていたため、暦の速い大昔（30億年前は現代の約100倍）ほど寿命が極端に短く、
+  // 従属栄養の微生物が繁殖に必要なエネルギーを貯める前に死に、動物の系統が続かなかった
+  ageRate=AGE_RATE;
   const cool=Math.max(0,Math.min(1,1-simY/4.6e9));
   // 単細胞〜群体（進化段階2まで）は個体数上限の6割までしか増えない（多細胞の系統が増える余地を残す。
   // 表示上の個体数の上限のための措置で、実際の微生物は桁違いに多い）
   // 植物も上限の35%まで（動物の系統が進化する余地を残す）
-  let lowN=0,plantN=0;organisms.forEach(o=>{if(o.grade<=2)lowN++;else if(trophic(o.g)==='plant')plantN++;});
+  // 微生物の枠の中でも、藻類（植物の系統の微生物）は上限の35%まで（動物の系統の微生物が殖えて進化する余地を残す。
+  //  以前は群体性の藻類が微生物の枠を埋め、動物の系統が数十体しか残らず段階2〜3で止まっていた）
+  let lowN=0,plantN=0,lowPl=0;organisms.forEach(o=>{if(o.grade<=2){lowN++;if(trophic(o.g)==='plant')lowPl++;}else if(trophic(o.g)==='plant')plantN++;});
   // 個体数が上限に達しているときは、より進化段階の高い系統の子が、下位段階の個体の枠を引き継ぐ
   // （上限のための措置。これがないと新しい段階の系統が殖える余地がなく、進化が止まる）
   let pend=0;
   const isPl=o=>trophic(o.g)==='plant';
   // 種類ごとの枠（微生物6割・植物35%）に空きがあるか
-  const kindRoom=o=>!(o.grade<=2&&lowN>=MAXO*.6)&&!(o.grade>2&&isPl(o)&&plantN>=MAXO*.35);
-  const counted=o=>{if(o.grade<=2)lowN++;else if(isPl(o))plantN++;};
+  const kindRoom=o=>!(o.grade<=2&&lowN>=MAXO*.6)&&!(o.grade<=2&&isPl(o)&&lowPl>=MAXO*.35)&&!(o.grade>2&&isPl(o)&&plantN>=MAXO*.35);
+  const counted=o=>{if(o.grade<=2){lowN++;if(isPl(o))lowPl++;}else if(isPl(o))plantN++;};
   const roomFor=o=>{if(!kindRoom(o))return false;if(organisms.length-pend<MAXO*.95)return true;if(organisms.length>=MAXO-1)return false;
     // 生産者（植物・微生物）が最低限の割合を下回ったら、動物の枠を取り戻す（生態系の土台を保つ）
     if((isPl(o)&&o.grade>2&&plantN<MAXO*.25)||(o.grade<=2&&lowN<MAXO*.15)){
@@ -1569,6 +1573,10 @@ function simOrgs(dt){
     if(tc==='plant'){
       eg=photoE + chemoE + nu*.04 + mb*.03;
       NM[idx]=Math.max(0,NM[idx]-eg*dt*.1);MB[idx]=Math.max(0,MB[idx]-eg*dt*.06);
+      // 微生物ループ（Azam et al. 1983）: 光合成でつくった有機物の一部は溶けた有機物として周りへ出て、
+      // 従属栄養の細菌・原生生物（動物の祖先）の餌になる。以前は植物が微生物マットを減らすだけで、
+      // 従属栄養の系統が自力で続かず（補充されては絶える）、動物の進化が積み上がらなかった
+      MB[idx]=Math.min(1,MB[idx]+photoE*dt*.05);OM[idx]=Math.min(1,OM[idx]+photoE*dt*.03);
       photoBiomass+=photoE*dt;                        // → O2生成へ寄与（酸素革命）
     }
     else if(tc==='detritivore'){eg=mb*.15+fg*.12+or2*.08;MB[idx]=Math.max(0,MB[idx]-eg*dt*.2);FG[idx]=Math.max(0,FG[idx]-eg*dt*.15);}
@@ -3526,6 +3534,7 @@ let playerSpeed = SPD_VALS[4]; // デフォルト ×1万
 // ×1万より速い設定では速度に比例（×10万=10倍 … ×1億=1万倍）。実際にどこまで回せるかは計算の速さで決まる（計算優先）
 const BIO_BASE=4,BIO_SLOW=[0.4,0.5,0.65,0.8,1];
 let bioMulNow=1,ageRate=0,speedLimited=0,effSpdNow=0;
+const AGE_RATE=0.4;   // 年齢の進み方（生物の時間1秒あたり）。寿命 traits().life はこの単位
 function bioMul(){const i=SPD_VALS.indexOf(playerSpeed);if(i>=0&&i<BIO_BASE)return BIO_SLOW[i];return Math.max(1,playerSpeed/SPD_VALS[BIO_BASE]);}
 
 document.getElementById('sl-spd').addEventListener('input', e=>{
