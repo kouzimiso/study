@@ -53,6 +53,15 @@ details summary{cursor:pointer;color:var(--acc)}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1c5a44;color:#fff;padding:8px 14px;border-radius:8px;opacity:0;transition:opacity .3s;pointer-events:none;white-space:pre-line;text-align:center;z-index:9}
 #toast.show{opacity:1}
 #selbox{display:none;margin-top:8px}
+#tank{width:100%;aspect-ratio:16/10;display:block;border-radius:8px;background:#04121a;cursor:grab;touch-action:none}
+#meshv{width:100%;aspect-ratio:4/3;display:block;border-radius:6px;background:#07121c;cursor:grab;touch-action:none}
+#hall{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;max-height:340px;overflow-y:auto;margin-top:6px}
+#hall .card{flex-direction:column;align-items:stretch}
+#hall .card canvas{width:100%;height:auto;aspect-ratio:1/1}
+#log3{max-height:120px;overflow-y:auto;font-size:12px;line-height:1.6;margin-top:6px}
+#log3 div{border-bottom:1px solid rgba(140,230,200,.07);padding:2px 0}
+.stages button{flex:1}
+.stages button.on{background:#1f5a4a;border-color:var(--acc)}
 </style>
 </head>
 <body>
@@ -92,6 +101,32 @@ details summary{cursor:pointer;color:var(--acc)}
       </div>
       <div class="legend" id="legend"></div>
     </div>
+    <div class="panel" style="margin-top:12px" id="p3d">
+      <h2>🧊 3D：たまたま集まった細胞の塊 → 生き残った形</h2>
+      <div class="explain" style="font-size:12px;color:var(--dim)">細胞が偶然くっついてできた 3D の塊を水槽に入れ、物理シミュレーションで泳がせます。鞭毛は水をかき、筋肉は縮み、消化細胞は餌を食べ、捕食者は口に入る塊をかじります。生き残って子を残した形だけが受け継がれ、子の形は少しずつ変わります（細胞の追加・欠失・型の変化・部品の鏡像複製・繰り返し）。</div>
+      <div class="row">
+        <button id="b3-start" class="go">🧊 3D 実験を始める</button>
+        <button id="b3-play" class="on" disabled>⏸</button>
+        <label>場所</label><select id="env3"><option value="water">水中</option><option value="floor">海底</option></select>
+        <label>細胞の型</label><select id="found3"><option value="sel">選んだ生命の細胞から</option><option value="rand">ランダム</option></select>
+        <label>速さ</label><select id="speed3"><option value="1">×1</option><option value="3" selected>×3</option><option value="8">×8</option><option value="20">×20</option></select>
+      </div>
+      <div class="row">
+        <label>捕食者 <span id="pred3v">5</span></label><input type="range" id="pred3" min="0" max="12" step="1" value="5">
+        <label>餌 <span id="food3v">240</span></label><input type="range" id="food3" min="40" max="500" step="20" value="240">
+        <label>光 <span id="light3v">0.6</span></label><input type="range" id="light3" min="0" max="1" step="0.05" value="0.6">
+      </div>
+      <canvas id="tank" width="960" height="600"></canvas>
+      <div class="stats">
+        <div class="stat"><b id="s3-t">0</b><span>時間（ステップ）</span></div>
+        <div class="stat"><b id="s3-n">0</b><span>塊の数</span></div>
+        <div class="stat"><b id="s3-max">0</b><span>最大の塊（細胞数）</span></div>
+        <div class="stat"><b id="s3-gen">0</b><span>最高の世代</span></div>
+      </div>
+      <div id="log3"></div>
+      <h2 style="margin-top:10px">🏅 生き残った形 <span id="hcount" class="tag">0</span> <span style="color:var(--dim);font-size:11px;font-weight:normal">（選ぶと右の「🔺 形づくり」で 3D の体に変換します。水槽の塊をクリックしても選べます）</span></h2>
+      <div id="hall"><div style="color:var(--dim);font-size:12px">実験を始めると、子を残して長く生きた塊がここに並びます。</div></div>
+    </div>
     <div class="panel" style="margin-top:12px">
       <h2>📜 できごと</h2>
       <div id="log"></div>
@@ -104,6 +139,14 @@ details summary{cursor:pointer;color:var(--acc)}
     </div>
   </section>
   <aside>
+    <div class="panel" id="pmesh" style="display:none;margin-bottom:12px">
+      <h2>🔺 形づくり：細胞 → 三角形 → なめらかな体</h2>
+      <canvas id="meshv" width="640" height="480"></canvas>
+      <div class="row stages">
+        <button id="st1">① 細胞</button><button id="st2">② 三角形</button><button id="st3" class="on">③ なめらか</button><button id="stA">▶ 変換を見る</button>
+      </div>
+      <div id="minfo" class="explain" style="font-size:12px;color:var(--dim)"></div>
+    </div>
     <div class="panel">
       <h2>🔎 選んだ塊</h2>
       <div id="info" class="explain" style="color:var(--dim)">シャーレの細胞をクリックすると、その細胞が属する塊（体）を調べられます。</div>
@@ -138,6 +181,7 @@ details summary{cursor:pointer;color:var(--acc)}
 <script src="CellGenesis.js"></script>
 <script src="CreatureRig.js"></script>
 <script src="CreatureEngine.js"></script>
+<script src="CellForm3D.js"></script>
 <script>window.trophic=g=>CellGenesis.trophic(g);</script>
 <script src="Evolution.js"></script>
 <script src="CreatureRender3D.js"></script>
@@ -225,7 +269,7 @@ $('b-select').onclick=()=>{if(selBody&&CG.selectBody(W,selBody)){toast('🧪 選
 $('b-snap').onclick=()=>{const b=selBody&&CG.bodies(W).find(x=>x.id===selBody);if(!b)return;const o=CG.toOrganism(b,W);o.kind=b.st.germSoma?'individual':b.st.route==='aggregate'?'fruiting':'colony';o.t=W.t;o.manual=true;W.births.push(o);renderBirths();pick(o);toast('📸 '+o.name+' を記録しました');};
 
 // ---------- 誕生した生命 ----------
-const KIND={individual:'個体',fruiting:'子実体（集合型）',colony:'群体'};
+const KIND={individual:'個体',fruiting:'子実体（集合型）',colony:'群体','3d':'3D の形'};
 function drawCells(cv,o){const x=cv.getContext('2d'),S=cv.width;x.fillStyle='#031210';x.fillRect(0,0,S,S);
   const sc=S*0.44;o.cells.forEach(c=>{const t=CG.TYPES[c[2]]||'stem';x.beginPath();x.arc(S/2+c[0]*sc,S/2+c[1]*sc,Math.max(1.2,c[3]*sc),0,6.283);x.fillStyle=css(CG.TYPE_COL[t]);x.fill();});}
 function renderBirths(){
@@ -243,7 +287,8 @@ function pick(o){selOrg=o;$('b-send').disabled=false;$('b-json').disabled=false;
   $('pgrade').value=String(o.grade);buildPreview();renderBirths();
   const tr={plant:'植物（独立栄養）',herbivore:'草食',carnivore:'肉食',omnivore:'雑食',detritivore:'腐食'}[o.trophic]||o.trophic;
   $('pinfo').innerHTML=`<b style="color:var(--ink)">${o.name}</b>：${Evo.label(o.grade,o.g)}・${tr}・${o.mc.cells}細胞<br>
-  ゲームでは、取り込んだ時点の段階（${o.grade}）から進化を続けます。段階5までは細胞の並びのまま描き、それより先は体形の遺伝子（細長さ・突起の数など）を受け継いだ体制になります。`;}
+  ${o.dim===3?`ゲームでは、取り込んだ時点の段階（${o.grade}）から進化を続けます。カンブリア爆発（段階6）までは、生き残った細胞の塊から作った 3D の体のまま泳ぎ、子にもこの形が受け継がれます。`:
+  `ゲームでは、取り込んだ時点の段階（${o.grade}）から進化を続けます。段階5までは細胞の並びのまま描き、それより先は体形の遺伝子（細長さ・突起の数など）を受け継いだ体制になります。`}`;}
 
 // ---------- 3D プレビュー（ゲームでの姿） ----------
 let P3=null;
@@ -280,7 +325,7 @@ function render3D(dt){if(!P3||!P3.st)return;const cv=$('prev'),w=cv.width,h=cv.h
 
 // ---------- ゲームへ送る ----------
 function favEntry(o){return{name:o.name,g:o.g.slice(),gen:0,trophic:o.trophic,grade:o.grade,form:o.form.slice(),cells:o.cells,mc:o.mc,
-  source:'CellGenesis',stats:o.stats,id:Date.now()+Math.floor(Math.random()*1000)};}
+  source:'CellGenesis',dim:o.dim||2,stats:o.stats,id:Date.now()+Math.floor(Math.random()*1000)};}
 $('b-send').onclick=()=>{if(!selOrg)return;
   let favs=[];try{favs=JSON.parse(localStorage.getItem(FAV_KEY)||'[]');}catch(e){favs=[];}
   favs.push(favEntry(selOrg));
@@ -306,14 +351,156 @@ $('explain').innerHTML=`
 <p>このシミュレーションでは、①細菌が取り込まれて真核細胞が生まれる、②分裂した細胞がくっつく（クローン型）・飢えた細胞が集まる（集合型）、③捕食者に食べられにくい大きな塊が残る（Boraas et al. 1998; Herron et al. 2019）、④大きく血縁度の高い塊だけが生殖細胞と体細胞に分かれる、⑤その塊が単細胞の子を出して殖える「個体」になる、という順にたどれます。集合型の塊には裏切り者（赤い輪）が現れることも確かめられます。</p>
 <p class="ref">文献: Maynard Smith J, Szathmáry E (1995) The Major Transitions in Evolution ／ Michod RE (2007) PNAS 104:8613 ／ Grosberg RK, Strathmann RR (2007) Annu Rev Ecol Evol Syst 38:621 ／ Fisher RM, Cornwallis CK, West SA (2013) Curr Biol 23:1120 ／ Strassmann JE, Zhu Y, Queller DC (2000) Nature 408:965 ／ Margulis (Sagan) L (1967) J Theor Biol 14:255 ／ Lane N, Martin W (2010) Nature 467:929 ／ Imachi H et al. (2020) Nature 577:519 ／ Boraas ME, Seale DB, Boxhorn JE (1998) Evol Ecol 12:153 ／ Herron MD et al. (2019) Sci Rep 9:2328 ／ Ratcliff WC et al. (2012) PNAS 109:1595 ／ Sender R, Fuchs S, Milo R (2016) PLoS Biol 14:e1002533</p>`;
 
+
+// ================================================================ 3D：細胞の塊の進化 → 形づくり
+const F3=CellForm3D;let W3=null,run3=true,sel3=null,sel3Org=null;
+const TYPE_RGB=t=>F3.TYPE_COL[t]||F3.TYPE_COL.stem;
+function founder3(){
+  if($('found3').value==='sel'&&selOrg&&selOrg.stats&&selOrg.stats.types){const t=Object.assign({},selOrg.stats.types);delete t.germ;
+    if(Object.keys(t).length)return{types:t,g:selOrg.g,name:selOrg.name};}
+  return null;}
+function start3(){
+  const f=founder3();
+  W3=F3.createWorld({seed:(+$('seed').value||1)*31+7,env:$('env3').value,founder:f,predators:+$('pred3').value,food:+$('food3').value,light:+$('light3').value});
+  if(f)W3.events.push({t:0,kind:'founder',text:'🧬 細胞の型の割合は「'+f.name+'」から（'+Object.keys(f.types).map(k=>CG.TYPE_NAME[k]+'×'+f.types[k]).join('、')+'）'});
+  sel3=null;lastHall=-1;run3=true;$('b3-play').disabled=false;$('b3-play').textContent='⏸';$('b3-play').classList.add('on');
+  init3T();rebuildTankStatic();renderHall();}
+$('b3-start').onclick=start3;
+$('b3-play').onclick=()=>{run3=!run3;$('b3-play').textContent=run3?'⏸':'▶';$('b3-play').classList.toggle('on',run3);};
+function sync3(){$('pred3v').textContent=$('pred3').value;$('food3v').textContent=$('food3').value;$('light3v').textContent=(+$('light3').value).toFixed(2);
+  if(!W3)return;W3.foodN=+$('food3').value;W3.light=+$('light3').value;const np=+$('pred3').value;
+  while(W3.preds.length<np)W3.preds.push({p:[0,0,W3.env==='floor'?3:0],r:4.5,dir:[1,0,0],cool:0,target:null});W3.preds.length=np;}
+['pred3','food3','light3'].forEach(id=>$(id).addEventListener('input',sync3));sync3();
+
+// ---- 水槽の 3D 描画 ----
+let T3D=null;
+function orbit(el,st){let drag=null;
+  el.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,yaw:st.yaw,pitch:st.pitch,moved:0};el.setPointerCapture(e.pointerId);});
+  el.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.moved=Math.max(drag.moved,Math.abs(dx)+Math.abs(dy));
+    st.yaw=drag.yaw-dx*0.008;st.pitch=Math.max(-1.3,Math.min(1.3,drag.pitch+dy*0.006));st.auto=false;});
+  el.addEventListener('pointerup',e=>{const m=drag&&drag.moved;drag=null;if(m<4&&st.click)st.click(e);});
+  el.addEventListener('wheel',e=>{e.preventDefault();st.dist*=Math.exp(e.deltaY*0.001);},{passive:false});}
+function init3T(){if(T3D||!HAS3D)return;
+  const cv=$('tank'),renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true});renderer.outputEncoding=THREE.sRGBEncoding;
+  const scene=new THREE.Scene();scene.background=new THREE.Color(0x04121a);scene.fog=new THREE.Fog(0x04121a,120,320);
+  const camera=new THREE.PerspectiveCamera(45,cv.width/cv.height,0.5,2000);
+  scene.add(new THREE.HemisphereLight(0xcfe8ff,0x203028,0.75));const sun=new THREE.DirectionalLight(0xffffff,0.9);sun.position.set(40,120,60);scene.add(sun);
+  const sph=new THREE.SphereGeometry(1,12,9);
+  const cells=new THREE.InstancedMesh(sph,new THREE.MeshStandardMaterial({roughness:0.45}),6000);cells.setColorAt(0,new THREE.Color(1,1,1));cells.frustumCulled=false;scene.add(cells);
+  const food=new THREE.InstancedMesh(new THREE.SphereGeometry(1,6,4),new THREE.MeshBasicMaterial({color:0xb89a5a}),800);food.frustumCulled=false;scene.add(food);
+  const preds=new THREE.InstancedMesh(new THREE.SphereGeometry(1,20,14),new THREE.MeshStandardMaterial({color:0xff8a70,transparent:true,opacity:0.35,roughness:0.3,depthWrite:false}),32);preds.frustumCulled=false;scene.add(preds);
+  const mouths=new THREE.InstancedMesh(sph,new THREE.MeshBasicMaterial({color:0x401010}),32);mouths.frustumCulled=false;scene.add(mouths);
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(1,0.06,6,40),new THREE.MeshBasicMaterial({color:0xffe680}));ring.visible=false;scene.add(ring);
+  const st={yaw:0.6,pitch:0.45,dist:150,auto:true};
+  T3D={renderer,scene,camera,cells,food,preds,mouths,ring,st,map:[],stat:null};
+  st.click=e=>{if(!W3)return;const rc=cv.getBoundingClientRect(),m=new THREE.Vector2((e.clientX-rc.left)/rc.width*2-1,-(e.clientY-rc.top)/rc.height*2+1);
+    const ray=new THREE.Raycaster();ray.setFromCamera(m,camera);const hit=ray.intersectObject(cells);
+    if(hit.length&&hit[0].instanceId!=null){const c=T3D.map[hit[0].instanceId];if(c){sel3=c.id;pick3Live(c);}}};
+  orbit(cv,st);}
+function rebuildTankStatic(){if(!T3D)return;const{scene}=T3D;if(T3D.stat){scene.remove(T3D.stat);T3D.stat=null;}
+  const L=W3.L,g=new THREE.Group();
+  const box=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(L,L,L)),new THREE.LineBasicMaterial({color:0x2f6a66,transparent:true,opacity:0.6}));g.add(box);
+  if(W3.env==='floor'){const fl=new THREE.Mesh(new THREE.PlaneGeometry(L,L),new THREE.MeshStandardMaterial({color:0x2a3a30,roughness:1}));fl.rotation.x=-Math.PI/2;fl.position.y=-L/2+0.01;g.add(fl);}
+  scene.add(g);T3D.stat=g;}
+const _m=HAS3D?new THREE.Matrix4():null,_c=HAS3D?new THREE.Color():null;
+function render3T(dt){if(!T3D||!W3)return;
+  const{renderer,scene,camera,cells,food,preds,mouths,ring,st}=T3D,L=W3.L,fl=W3.env==='floor';
+  // シミュ座標 (x,y,z上) → three (x, z, -y)。海底は z=0 が床
+  const P=p=>[p[0],fl?p[2]-L/2:p[2],-p[1]];
+  let k=0;T3D.map.length=0;
+  for(const c of W3.clumps)for(const x of c.cells){if(k>=6000)break;const q=P(x.p);_m.makeScale(x.r,x.r,x.r).setPosition(q[0],q[1],q[2]);cells.setMatrixAt(k,_m);
+    const col=TYPE_RGB(x.t);_c.setRGB(col[0],col[1],col[2]);if(c.escape>0)_c.offsetHSL(0,0,0.08);cells.setColorAt(k,_c);T3D.map[k]=c;k++;}
+  cells.count=k;cells.instanceMatrix.needsUpdate=true;cells.instanceColor.needsUpdate=true;
+  k=0;for(const f of W3.food){if(k>=800)break;const q=P(f.p);_m.makeScale(0.45,0.45,0.45).setPosition(q[0],q[1],q[2]);food.setMatrixAt(k++,_m);}food.count=k;food.instanceMatrix.needsUpdate=true;
+  k=0;W3.preds.forEach(p=>{const q=P(p.p),r=p.r;_m.makeScale(r,r,r).setPosition(q[0],q[1],q[2]);preds.setMatrixAt(k,_m);
+    const d=p.dir,m=P([p.p[0]+d[0]*r*0.7,p.p[1]+d[1]*r*0.7,p.p[2]+d[2]*r*0.7]);_m.makeScale(r*0.3,r*0.3,r*0.3).setPosition(m[0],m[1],m[2]);mouths.setMatrixAt(k,_m);k++;});
+  preds.count=k;mouths.count=k;preds.instanceMatrix.needsUpdate=true;mouths.instanceMatrix.needsUpdate=true;
+  const sc=sel3!=null&&W3.clumps.find(c=>c.id===sel3);
+  if(sc){const ctr=F3.centroid(sc.cells),R=F3.radiusOf(sc,ctr)+1.5,q=P(ctr);ring.visible=true;ring.position.set(q[0],q[1],q[2]);ring.scale.set(R,R,R);ring.lookAt(camera.position);}else ring.visible=false;
+  if(st.auto)st.yaw+=dt*0.08;
+  const cv=renderer.domElement;camera.aspect=cv.width/cv.height;camera.updateProjectionMatrix();
+  camera.position.set(Math.sin(st.yaw)*Math.cos(st.pitch)*st.dist,Math.sin(st.pitch)*st.dist,Math.cos(st.yaw)*Math.cos(st.pitch)*st.dist);camera.lookAt(0,fl?-L*0.25:0,0);
+  renderer.render(scene,camera);}
+
+// ---- 生き残った形の一覧 ----
+let lastHall=-1;
+function drawCells3(cv,c3){const x=cv.getContext('2d'),S=cv.width;x.fillStyle='#031210';x.fillRect(0,0,S,S);
+  const sc=S*0.42,a=-0.5,ca=Math.cos(a),sa=Math.sin(a);
+  c3.map(c=>{const X=c[0],Y=c[1]*ca-c[2]*sa,Z=c[1]*sa+c[2]*ca;return[X,Y,Z,c[3],c[4]];}).sort((p,q)=>p[2]-q[2]).forEach(c=>{
+    const col=TYPE_RGB(F3.TYPES[c[3]]),sh=0.6+0.4*(c[2]+1)/2;x.beginPath();x.arc(S/2+c[0]*sc,S/2-c[1]*sc,Math.max(1.5,c[4]*sc),0,6.283);
+    x.fillStyle=css(col.map(v=>v*sh));x.fill();x.strokeStyle='rgba(0,0,0,.35)';x.lineWidth=1;x.stroke();});}
+function hallOrg(h){return F3.toOrganism({cells:h.cells.map(x=>({p:x.p,t:x.t,r:x.r})),id:h.id,kids:h.kids,age:h.age,dist:h.dist,eaten:h.eaten,gen:h.gen},W3);}
+function renderHall(){const el=$('hall');const list=W3?W3.hall:[];$('hcount').textContent=list.length;
+  if(!list.length){el.innerHTML='<div style="color:var(--dim);font-size:12px">'+(W3?'まだいません。子を残し、長く生きた塊がここに並びます。':'実験を始めると、子を残して長く生きた塊がここに並びます。')+'</div>';return;}
+  el.innerHTML='';list.forEach(h=>{const o=hallOrg(h);const d=document.createElement('div');d.className='card'+(sel3Org&&sel3Org._hid===h.id?' sel':'');
+    d.innerHTML=`<canvas width="160" height="160"></canvas><div><div class="nm">${o.name}</div><div class="meta">${h.cells.length}細胞・${o.mc.types}型 ／ 世代${h.gen}<br>子 ${h.kids} ／ 移動 ${h.dist} ／ 餌 ${h.eaten}</div></div>`;
+    drawCells3(d.querySelector('canvas'),o.cells);d.onclick=()=>{o._hid=h.id;choose3(o);};el.appendChild(d);});}
+function pick3Live(c){const o=F3.toOrganism(c,W3);o._hid=c.id;choose3(o);}
+function choose3(o){sel3Org=o;o.kind='3d';o.t=W3?W3.t:0;pick(o);showMesh(o);renderHall();}
+
+// ---- 形づくり（メッシュ）ビューア ----
+let MV=null,stage=3,anim=null;
+function initMV(){if(MV||!HAS3D)return;
+  const cv=$('meshv'),renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true});renderer.outputEncoding=THREE.sRGBEncoding;
+  const scene=new THREE.Scene();scene.background=new THREE.Color(0x07121c);
+  const camera=new THREE.PerspectiveCamera(38,cv.width/cv.height,0.1,500);
+  scene.add(new THREE.HemisphereLight(0xdde8ff,0x302820,0.8));const sun=new THREE.DirectionalLight(0xffffff,1.0);sun.position.set(20,30,25);scene.add(sun);
+  const back=new THREE.DirectionalLight(0x88aaff,0.35);back.position.set(-20,-10,-25);scene.add(back);
+  const root=new THREE.Group();scene.add(root);
+  const st={yaw:0.5,pitch:0.35,dist:34,auto:true};orbit(cv,st);
+  MV={renderer,scene,camera,root,st,parts:null};}
+function showMesh(o){$('pmesh').style.display='block';initMV();if(!MV)return;
+  const{root}=MV;while(root.children.length){const c=root.children.pop();c.traverse(m=>{if(m.geometry)m.geometry.dispose();});}
+  const cells=F3.fromCells3(o.cells).map(x=>({p:x.p.map(v=>v*10),t:x.t,r:x.r*10}));   // ゲームと同じ単位（半径10）
+  const t0=performance.now(),M=F3.mesh(cells,{subdiv:2,iters:12}),ms=performance.now()-t0;
+  const T=p=>[p[0],p[2],-p[1]];
+  // ① 細胞
+  const g1=new THREE.Group(),sph=new THREE.SphereGeometry(1,16,12);
+  cells.forEach(x=>{const m=new THREE.Mesh(sph,new THREE.MeshStandardMaterial({color:new THREE.Color().setRGB(...TYPE_RGB(x.t)),roughness:0.4,transparent:true,opacity:0.92}));
+    const q=T(x.p);m.position.set(q[0],q[1],q[2]);m.scale.setScalar(x.r);g1.add(m);});
+  // ② 三角形（3つの細胞の中心を結ぶ面）
+  const g2=new THREE.Group(),rv=new Float32Array(M.raw.v.length*3),rc=new Float32Array(M.raw.v.length*3);
+  M.raw.v.forEach((p,i)=>{const q=T(p);rv[i*3]=q[0];rv[i*3+1]=q[1];rv[i*3+2]=q[2];const c=M.raw.c[i];rc[i*3]=c[0];rc[i*3+1]=c[1];rc[i*3+2]=c[2];});
+  const rg=new THREE.BufferGeometry();rg.setAttribute('position',new THREE.BufferAttribute(rv,3));rg.setAttribute('color',new THREE.BufferAttribute(rc,3));rg.setIndex(M.raw.f);rg.computeVertexNormals();
+  g2.add(new THREE.Mesh(rg,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.6,flatShading:true,side:THREE.DoubleSide})));
+  g2.add(new THREE.LineSegments(new THREE.WireframeGeometry(rg),new THREE.LineBasicMaterial({color:0x0b2a24,transparent:true,opacity:0.55})));
+  // ③ なめらか（ふくらませて、細分割して、平滑化）
+  const sv=new Float32Array(M.smooth.v.length*3),sc=new Float32Array(M.smooth.v.length*3);
+  M.smooth.v.forEach((p,i)=>{const q=T(p);sv[i*3]=q[0];sv[i*3+1]=q[1];sv[i*3+2]=q[2];const c=M.smooth.c[i];sc[i*3]=c[0];sc[i*3+1]=c[1];sc[i*3+2]=c[2];});
+  const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.BufferAttribute(sv,3));sg.setAttribute('color',new THREE.BufferAttribute(sc,3));sg.setIndex(M.smooth.f);sg.computeVertexNormals();
+  const g3=new THREE.Mesh(sg,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.45,side:THREE.DoubleSide}));
+  root.add(g1,g2,g3);MV.parts=[g1,g2,g3];
+  let R=1;cells.forEach(x=>{R=Math.max(R,Math.hypot(...x.p)+x.r);});MV.st.dist=R*3.4;
+  setStage(stage);
+  const sh=o.stats;
+  $('minfo').innerHTML=`<b style="color:var(--ink)">${o.name}</b>：${cells.length}細胞（表面の点 ${M.points}）→ 三角形 ${M.raw.f.length/3}枚 → なめらかな面 ${M.smooth.f.length/3}枚（${ms.toFixed(0)}ms）<br>
+  細長さ ${sh.elong} ／ 左右対称 ${Math.round(sh.sym*100)}% ／ 扁平 ${sh.flat>9?'9+':sh.flat}${sh.kids!=null?' ／ 子 '+sh.kids+' ／ 移動 '+sh.dist:''}<br>
+  <span style="font-size:11px">① 生き残った塊の細胞 ② 各細胞の表面の点を 3D ドロネー分割し、近い点どうしの四面体だけを残した外側の面（アルファ形状）。となり合う細胞は三角形でつながり、一つの皮膚になる ③ 中点分割と体積を保つ平滑化（Taubin）でなめらかにした体。ゲームではこの体のまま泳ぎます。</span>`;}
+function setStage(k){stage=k;['st1','st2','st3'].forEach((id,i)=>$(id).classList.toggle('on',i+1===k));if(MV&&MV.parts)MV.parts.forEach((p,i)=>{p.visible=i+1===k;});}
+$('st1').onclick=()=>{anim=null;setStage(1);};$('st2').onclick=()=>{anim=null;setStage(2);};$('st3').onclick=()=>{anim=null;setStage(3);};
+$('stA').onclick=()=>{anim={t:0};setStage(1);};
+function renderMV(dt){if(!MV||!MV.parts||$('pmesh').style.display==='none')return;const{renderer,scene,camera,st}=MV;
+  if(anim){anim.t+=dt;const k=anim.t<1.6?1:anim.t<3.4?2:3;if(k!==stage)setStage(k);if(anim.t>3.4)anim=null;}
+  if(st.auto)st.yaw+=dt*0.35;
+  camera.position.set(Math.sin(st.yaw)*Math.cos(st.pitch)*st.dist,Math.sin(st.pitch)*st.dist,Math.cos(st.yaw)*Math.cos(st.pitch)*st.dist);camera.lookAt(0,0,0);
+  renderer.render(scene,camera);}
+
+let lastEv3=-1;
+function render3Stats(){if(!W3)return;$('s3-t').textContent=W3.t;$('s3-n').textContent=W3.clumps.length;
+  $('s3-max').textContent=W3.clumps.reduce((a,c)=>Math.max(a,c.cells.length),0);$('s3-gen').textContent=W3.clumps.reduce((a,c)=>Math.max(a,c.gen),0);
+  if(W3.events.length!==lastEv3){lastEv3=W3.events.length;$('log3').innerHTML=W3.events.filter(e=>e.kind!=='immig').slice(-30).reverse().map(e=>`<div><span class="t" style="color:var(--dim);margin-right:6px">t=${e.t}</span>${e.text}</div>`).join('');}
+  const hs=W3.hall.map(h=>h.id+':'+h.kids).join(',');if(hs!==lastHall){lastHall=hs;renderHall();}}
+
 // ---------- ループ ----------
 legend();reset();syncParams();
 let last=performance.now(),frame=0;
 function loop(now){const dt=Math.min(0.05,(now-last)/1000);last=now;frame++;
   if(running){const n=+$('speed').value;for(let i=0;i<n;i++)CG.step(W);}
+  if(W3&&run3){const n=+$('speed3').value,t0=performance.now();for(let i=0;i<n;i++){F3.step(W3);if(performance.now()-t0>14)break;}}
   drawDish();
   if(frame%6===0){renderStats();renderLog();if(W.births.length!==lastBirths){lastBirths=W.births.length;renderBirths();if(!selOrg&&W.births.length)pick(W.births[W.births.length-1]);}}
-  render3D(dt);
+  if(frame%15===0)render3Stats();
+  render3D(dt);render3T(dt);renderMV(dt);
   requestAnimationFrame(loop);}
 requestAnimationFrame(loop);
 </script>

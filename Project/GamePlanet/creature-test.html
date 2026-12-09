@@ -147,6 +147,7 @@ th{color:var(--blue);font-weight:600}
 <script src="CreatureRender3D.js"></script>
 <script src="LifeCycle.js"></script>
 <script src="CellGenesis.js"></script>
+<script src="CellForm3D.js"></script>
 <script>
 'use strict';
 // ゲーム本体と同じく、LifeCycle.js は trophic/traits をグローバル関数として参照する
@@ -531,6 +532,54 @@ test('GamePlanet 側: 細胞の配置どおりの体で描き（段階2〜5）�
   assert(R.mode==='float'&&Rig.center(R).every(Number.isFinite),R.mode);
   const m6=Evo.build(Evo.constrain(Float32Array.from(o.g),6),6,o.form,o.cells);assert(m6.plan!=='cellbody','段階6でも細胞の塊のまま');
   const f2=o.form.slice();f2[4]=0.95;const ph=Evo.phenotype(Float32Array.from(o.g),6,f2);assert(Math.abs(ph[28]-0.95)<1e-6,'体形の遺伝子が表現型に入らない');});
+}
+
+if(typeof CellForm3D!=='undefined'){
+group('CellGenesis 3D — たまたま集まった細胞の塊 → 物理で生き残った形 → 三角形 → なめらかな体');
+const F3=CellForm3D;
+const edgeStats=f=>{const E=new Map();for(let k=0;k<f.length;k+=3)for(let e=0;e<3;e++){const a=f[k+e],b=f[k+(e+1)%3],key=Math.min(a,b)+','+Math.max(a,b);E.set(key,(E.get(key)||0)+1);}
+  let open=0,bad=0;E.forEach(v=>{if(v===1)open++;else if(v>2)bad++;});return{open,bad,n:E.size};};
+test('偶然の集合: 細胞はすべて表面のどこかに接してくっつき（離れた細胞がない）、重ならない',()=>{
+  const w=F3.createWorld({seed:2,predators:0});
+  w.clumps.forEach(c=>{const cs=c.cells;cs.forEach((x,i)=>{const touch=cs.some((o,j)=>j!==i&&Math.hypot(o.p[0]-x.p[0],o.p[1]-x.p[1],o.p[2]-x.p[2])<(o.r+x.r)*1.2);
+    assert(cs.length===1||touch,'離れた細胞');cs.forEach((o,j)=>{if(j>i)assert(Math.hypot(o.p[0]-x.p[0],o.p[1]-x.p[1],o.p[2]-x.p[2])>(o.r+x.r)*0.85,'重なり');});});});});
+test('ドロネー分割: 各四面体の外接球の中に他の点がない（空球条件）',()=>{
+  const r=(s=>()=>(s=(s*16807)%2147483647)/2147483647)(7),P=Array.from({length:60},()=>[r()*10,r()*10,r()*10]);
+  const T=F3.delaunay(P);assert(T.length>60,'四面体 '+T.length);
+  T.forEach(t=>{P.forEach((p,i)=>{if(t.v.includes(i))return;const d=Math.hypot(p[0]-t.cc[0],p[1]-t.cc[1],p[2]-t.cc[2]);assert(d*d>=t.r2*(1-1e-6),'空球条件違反');});});});
+test('形づくり: 細胞 → 三角形 → なめらかな面は、穴のない閉じた面（どの辺もちょうど2枚の三角形が共有）',()=>{
+  const w=F3.createWorld({seed:4,predators:0});
+  w.clumps.slice(0,6).forEach(c=>{const M=F3.mesh(c.cells,{subdiv:1,iters:6});const e1=edgeStats(M.raw.f),e2=edgeStats(M.smooth.f);
+    assert(M.raw.f.length>=12&&e1.open===0&&e2.open===0,'開いた辺 '+e1.open+'/'+e2.open+' ('+c.cells.length+'細胞)');
+    assert(M.smooth.v.every(v=>v.every(Number.isFinite)),'NaN');});});
+test('なめらかにしても体の大きさは保たれる（Taubin 平滑化は縮まない）',()=>{
+  const w=F3.createWorld({seed:5,predators:0}),c=w.clumps.reduce((a,b)=>b.cells.length>a.cells.length?b:a);
+  const ctr=F3.centroid(c.cells),R=F3.radiusOf(c,ctr),M=F3.mesh(c.cells,{subdiv:1,iters:10});
+  let mx=0;M.smooth.v.forEach(v=>{mx=Math.max(mx,Math.hypot(v[0]-ctr[0],v[1]-ctr[1],v[2]-ctr[2]));});
+  assert(mx>R*0.75&&mx<R*1.1,'半径 '+mx.toFixed(2)+' / 細胞の塊 '+R.toFixed(2));});
+test('物理と選択: 塊は生き残って子を残し、形が受け継がれ、変化する（鏡像複製・繰り返しを含む）',()=>{
+  const w=F3.createWorld({seed:3});for(let i=0;i<6000;i++)F3.step(w);
+  assert(w.stats.born>20,'子 '+w.stats.born);assert(w.clumps.every(c=>c.cells.every(x=>x.p.every(Number.isFinite))),'NaN');
+  assert(Math.max(...w.clumps.map(c=>c.gen))>=3,'世代');assert(w.hall.length>0,'生き残った形の記録がない');
+  assert(w.firsts.mirror||w.firsts.repeat,'鏡像複製・繰り返しが起きない');});
+test('鞭毛は体を動かす: 片側に鞭毛がある塊は進み、鞭毛のない塊はほとんど動かない',()=>{
+  const mk=fl=>{const w=F3.createWorld({seed:1,predators:0,initial:0,food:0});const cells=[];
+    for(let i=0;i<5;i++)cells.push({p:[i*2,0,0],v:[0,0,0],t:fl&&i===0?'flagella':'stem',r:1});
+    if(fl)cells.push({p:[0,2,0],v:[0,0,0],t:'flagella',r:1});
+    const c=F3.newClump(w,cells,null);w.clumps=[c];c.e=50;
+    const c0=F3.centroid(c.cells);for(let i=0;i<300;i++)F3.step(w);const c1=F3.centroid(w.clumps[0].cells);return Math.hypot(c1[0]-c0[0],c1[1]-c0[1],c1[2]-c0[2]);};
+  const a=mk(true),b=mk(false);assert(a>3*b+1,'鞭毛あり '+a.toFixed(2)+' / なし '+b.toFixed(2));});
+test('ゲームへ: 3D の細胞の配置 [x,y,z,型,半径] は半径1に正規化され、段階6まではメッシュの体（浮遊）、段階7からは体制に変わる',()=>{
+  const w=F3.createWorld({seed:6});for(let i=0;i<3000;i++)F3.step(w);const c=w.clumps.reduce((a,b)=>b.cells.length>a.cells.length?b:a);
+  const o=F3.toOrganism(c,w);assert(o.cells.length===c.cells.length&&o.cells[0].length===5,'配置');
+  o.cells.forEach(a=>assert(Math.hypot(a[0],a[1],a[2])+a[4]<=1.001,'正規化'));
+  assert(o.grade>=3&&o.grade<=6,'段階 '+o.grade);
+  const m=Evo.build(Float32Array.from(o.g),Math.min(o.grade,6),o.form,o.cells);assert(m.plan==='cellmesh'&&m.mesh&&m.mesh.f.length>=36,m.plan);
+  const R=Rig.create(m,{scale:1,x:0,y:0,heading:0,env:()=>({z:0,n:[0,0,1],water:null})});Rig.setGoal(R,30,0);for(let i=0;i<60;i++)Rig.step(R,1/30);
+  assert(R.mode==='float'&&Rig.center(R).every(Number.isFinite),R.mode);
+  const mo=R.organs.find(x=>x.type==='mesh');assert(mo&&mo.a.t==='T','メッシュは胴に付く');
+  const m7=Evo.build(Evo.constrain(Float32Array.from(o.g),7),7,o.form,o.cells);assert(m7.plan!=='cellmesh','段階7でもメッシュのまま');
+  assert(F3.meshOf(o.cells)===F3.meshOf(o.cells),'同じ形のメッシュは使い回す');});
 }
 
 group('3D描画（CreatureRender3D.js / CreatureRig.js / CreatureEngine.js）');

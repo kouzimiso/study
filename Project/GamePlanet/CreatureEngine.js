@@ -885,7 +885,7 @@ function drawSegM(cx,p,rc){
 
 // 体制ごとの新しい器官は、2D では似た形の既存器官で描く
 const ORGAN_2D={snout:'muzzle',wing:'feather',membrane:'fin',petal:'leaf',beak:'claw',pincer:'claw',antenna:'whisker',tongue:'whisker',
-  polyp:'fruit',foliage:'leaf',shell:'core',carapace:'core',cap:'core',bell:'core',flower:'fruit',cell:'fruit'};
+  polyp:'fruit',foliage:'leaf',shell:'core',carapace:'core',cap:'core',bell:'core',flower:'fruit',cell:'fruit',mesh:'core'};
 function drawOrganM(cx,p,rc){
   const[r,g,b]=p.col,s=Math.max(1,p.size),k=ORGAN_2D[p.kind]||p.kind,R=v=>rc(v);
   if(k==='eye'){

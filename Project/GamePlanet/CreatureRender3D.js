@@ -204,6 +204,20 @@ class CreatureLayer{
     const bm=new THREE.MeshBasicMaterial({map:soft(),color:0x000000,transparent:true,opacity:0.5,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4});
     this.blob=new Pool(scene,bg,bm,4000,{shadow:false,renderOrder:1});
     this.pools=[this.tube,this.ball,this.ellip,this.cone,this.eye,this.flat,this.jelly,this.blob];
+    this.scene=scene;this.meshPools=new Map();
+  }
+  // CellGenesis 3D: 細胞から作った体のメッシュ（同じ形の個体はまとめてインスタンス描画）
+  meshPool(m){
+    let p=this.meshPools.get(m);if(p)return p;
+    if(this.meshPools.size>=96)return null;
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.BufferAttribute(m.v instanceof Float32Array?m.v:Float32Array.from(m.v),3));
+    const c=new Float32Array(m.c.length);for(let i=0;i<c.length;i++)c[i]=Math.pow(clamp(m.c[i],0,1),2.2);
+    geo.setAttribute('color',new THREE.BufferAttribute(c,3));
+    geo.setIndex(new THREE.BufferAttribute(m.f instanceof Uint32Array?m.f:Uint32Array.from(m.f),1));
+    geo.computeVertexNormals();
+    p=new Pool(this.scene,geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.5,metalness:0,side:THREE.DoubleSide}),512,{shadow:true});
+    p.begin();this.meshPools.set(m,p);this.pools.push(p);return p;
   }
   setSkin(k){this.tube.cur=k;this.ball.cur=k;this.ellip.cur=k;}
   // 接地影: (x,y)=シミュ座標, z=地面高, r=半径
@@ -260,7 +274,9 @@ class CreatureLayer{
     const br=(1.6+juv*2.2+(opts.pant||0)*3)/Math.sqrt(Math.max(0.3,R.scale||1));
     const breath=1+Math.sin(t*br*Math.PI*2*0.35+seed*6.28)*(0.025+(opts.pant?0.02:0));
     let ext=0;
+    const meshBody=!!(R.model&&R.model.mesh);
     R.renderStrokes.forEach(rs=>{
+      if(meshBody&&rs.group!=='cilia')return;   // 細胞から作った体: 物理用の芯はメッシュの中に隠す（鞭毛だけ描く）
       const col=tint(strokeCol(R.color,rs.kind));
       const isBody=rs.group==='body'||rs.group==='belly';
       const rk=(isBody?breath:1)*(opts.puff?1.06:1)*csc;
@@ -339,6 +355,8 @@ class CreatureLayer{
         case'pincer':put(this.ellip,s*.42,s*.7,s*.32,s*.45);put(this.cone,s*.16,s*.9,s*.14,s*.9);break;   // はさみ（掌と指）
         case'polyp':put(this.ball,s*.45,s*.45,s*.45);break;
         case'cell':put(this.ellip,s,s,s*.85);break;   // CellGenesis で生まれた体の細胞（型ごとの色）
+        case'mesh':{const mp=R.model&&R.model.mesh?this.meshPool(R.model.mesh):null;   // 細胞から作った体（体の向きに合わせて置く）
+          if(mp)mp.push(T3(v3.mul(fr[0],s)),T3(v3.mul(fr[1],s)),T3(v3.mul(fr[2],s)),T3(p),tint([1,1,1]));break;}
         case'foliage':this.setSkin([0,0,freq*.6,.1]);put(this.ellip,s*1.1,s*.9,s*1.0);this.setSkin([sk,0,freq*1.4,wet]);break;   // 樹冠の葉むら
         case'flower':{for(let k=0;k<5;k++){const a=k/5*6.283,dd=v3.norm(v3.add(v3.mul(B[0],Math.cos(a)),v3.mul(B[2],Math.sin(a)))),Bp=perpFrame(dd,dirW);
             this.flat.push(T3(v3.mul(Bp[0],s*.32)),T3(v3.mul(Bp[1],s*.62)),T3(v3.mul(Bp[2],s*.05)),T3(v3.add(p,v3.mul(dd,s*.55))),col);}

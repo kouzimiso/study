@@ -157,8 +157,11 @@ function phenotype(g,grade,form){
 // cells: CellGenesis で生まれた系統の細胞の配置。単純な多細胞体のあいだ（段階2〜5）は、その細胞の塊の姿で描く
 function build(g,grade,form,cells){
   let m;
-  if(cells&&cells.length>=2&&grade!=null&&grade>=2&&grade<=5)m=CreatureEngine.buildFromCells(phenotype(g,grade,form),cells);
-  else m=CreatureEngine.build(phenotype(g,grade,form),{grade:grade==null?null:Math.min(grade,MAXG)});
+  // 3D の細胞の配置 [x,y,z,型,半径]（CellGenesis 3D で生き残った形）は、カンブリア爆発（段階6）までその形のまま描く
+  const c3=cells&&cells.length>=1&&cells[0]&&cells[0].length>=5;
+  if(c3&&grade!=null&&grade>=2&&grade<=6&&typeof CellForm3D!=='undefined')m=CellForm3D.buildModel(phenotype(g,grade,form),cells);
+  else if(!c3&&cells&&cells.length>=2&&grade!=null&&grade>=2&&grade<=5)m=CreatureEngine.buildFromCells(phenotype(g,grade,form),cells);
+  if(!m)m=CreatureEngine.build(phenotype(g,grade,form),{grade:grade==null?null:Math.min(grade,MAXG)});
   m.grade=grade;return m;}
 // 段階が上がるほどエネルギーの使い方がうまくなる（餌から得るエネルギーの倍率）
 //   真核化: ミトコンドリアで遺伝子あたりのエネルギーが桁違いに増えた（Lane & Martin 2010）。好気呼吸なので酸素が要る
