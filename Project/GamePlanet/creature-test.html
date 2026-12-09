@@ -384,6 +384,15 @@ test('ランダムな遺伝子でも、その段階を超える姿にはなら�
       if(k>=7&&k<=8&&!['insect','spider','crab','shrimp','scorpion','centipede'].includes(m.plan))assert(p.legs<=4,'段階'+k+'で肢 '+p.legs+'（'+m.plan+'）');}}},seeded(77)));
 test('遺伝子の上限: 原核生物は小さく（体格≤0.06）、制限なし（段階9）では変わらない',()=>{const g=genome({16:.9,4:.9,1:.9});const a=Evo.constrain(Float32Array.from(g),0),b=Evo.constrain(Float32Array.from(g),9);
   assert(a[16]<=.06+1e-6&&a[4]<=.2+1e-6&&b[16]===g[16]&&b[4]===g[4],JSON.stringify([a[16],a[4],b[16],g[16]]));});
+test('大気の酸素の上限は地球史に沿う（大酸化イベント前はほぼ0、退屈な10億年は約1%、新原生代に上昇）',()=>{
+  const c=Evo.o2Ceiling;assert(c(3.0e9)<.001&&Math.abs(c(1.5e9)-.01)<1e-9&&c(0.6e9)>c(0.8e9)&&c(0.5e9)>=.06&&c(0)>=.2,[c(3e9),c(1.5e9),c(0.8e9),c(0.6e9),c(0.5e9),c(0)].join(','));
+  // 段階4（酸素1.2%）は退屈な10億年（1%）には進めず、新原生代の酸化の後に進める
+  assert(Evo.REQ[4].o2>c(1.5e9)&&Evo.REQ[4].o2<=c(0.7e9)&&Evo.REQ[3].o2>c(1.5e9),'段階3・4の酸素条件');});
+test('到達した段階の特徴は失われない（動物は到達済みの段階の条件を遺伝子の下限として保つ）',()=>{
+  const g=genome({1:.05,4:.05,3:.1,9:.1,7:.05});Evo.constrain(g,6);
+  assert(g[1]>=.45&&g[4]>=.4&&g[3]>=.6&&g[9]>=.5&&g[7]>=.45,'下限が効かない: '+[1,4,3,9,7].map(k=>g[k].toFixed(2)).join(','));
+  for(let k=0;k<=9;k++){const h=Evo.constrain(genome({1:.05,4:.05,3:.1,9:.1,7:.05,5:.05,0:.05}),k),c=Evo.CAPS[k];for(const i in c)assert(h[i]<=c[i]+1e-6,'段階'+k+'の上限を超える g'+i);}
+  const p=genome({13:.95,1:.05});Evo.constrain(p,6);assert(p[1]<.1,'植物には下限を使わない');});
 test('次の段階の条件: 酸素が足りなければ進めない（左右相称動物には酸素2%）',()=>{const g=Evo.constrain(EREF(),4);
   assert(!Evo.canAdvance(4,g,{O2:.01})&&Evo.canAdvance(4,g,{O2:.03}));});
 test('植物↔動物に変わった系統は、もう一方の段階を持ち込まない（段階の飛び越しを防ぐ）',()=>{

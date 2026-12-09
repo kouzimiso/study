@@ -1595,6 +1595,10 @@ function simOrgs(dt){
     }
     if(tc!=='carnivore'&&tc!=='omnivore'){o.mvU=o.mvV=0;}
     eg*=(1+o.g[6]*.25);                               // g[6] 走化性精度 → 採餌効率
+    // 感覚器は餌のある場所を見つけ、筋肉は自分で動いて餌をとる（カンブリア紀に眼が急速に進化した理由: Parker 2003）。
+    // 以前は感覚・筋肉は維持コストを増やすだけで採餌には効かず、草食の系統では選択で 0 近くまで減り、
+    // 段階4（筋肉が要る）・段階5（感覚が要る）で進化が止まっていた
+    if(tc!=='plant')eg*=1+o.g[7]*.2+(o.grade>=3?o.g[1]*.2:0);
     eg*=(1-vr*.3);
     // 密度依存: 同種が混み合うほど餌の取り分が減り、病気が広がる（種内競争＞種間競争 → 共存）
     Life.crowding(o,organisms,dt);eg*=Life.foodFactor(o);
@@ -1629,9 +1633,17 @@ function simOrgs(dt){
     // 繁殖: 1回に使うエネルギーは有限。多産なら小さな子をたくさん、少産なら大きな子を少し（Smith & Fretwell 1974）
     const plan=Life.reproPlan(o.g,o.grade);
     if(o.stage==='adult'&&o.e>plan.threshold&&o.rt<=0&&kindRoom(o)){
-      if(o.st===0||o.grade<=2){
+      // 有性生殖の相手: 同じ界（動物どうし・植物どうし）で、進化段階の差が1以内の成体
+      //（以前は植物や微生物も相手に選び、エネルギーの少ない相手が産む側になって失敗したり、動物と植物の遺伝子が混ざったりした）
+      const findMate=()=>{let mate=null,md=.06;const pl=isPl(o);
+        organisms.forEach((o2,j)=>{if(j===oi||!o2.alive||o2.stage!=='adult'||isPl(o2)!==pl||Math.abs((o2.grade||0)-(o.grade||0))>1)return;const ok=o.st===1&&o2.st===1||(o.gt===0||o2.gt===0||(o.gt===1&&o2.gt===2)||(o.gt===2&&o2.gt===1));if(!ok)return;const du=o.u-o2.u,dv=o.v-o2.v,d=Math.sqrt(du*du+dv*dv);if(d<md){md=d;mate=o2;}});
+        return mate;};
+      const sexual=!(o.st===0||o.grade<=2);
+      const mate0=sexual?findMate():null;
+      // 単細胞〜群体（段階2まで）は分裂で殖える。海綿・刺胞動物型（段階3〜4）は相手がいなければ出芽・分裂で殖える
+      //（ヒドラ・イソギンチャク・海綿の無性生殖）。以前は段階3の最初の個体が相手を見つけられず、子を残せずに系統が絶えていた
+      if(!sexual||(!mate0&&o.grade<=4)){
         // 無性生殖 → Genome.mutate（分裂: 娘細胞は小さく生まれて育つ。植物は種子をまとめて落とす）
-        // 単細胞〜群体（進化段階2まで）は相手がいなくても分裂で殖える
         o.e-=plan.budget; o.rt=.4;
         const sd=Life.birthMode(o.g,o.grade)==='seed'?.03:Life.birthSpread(plan.n)*2;
         for(let k=0;k<plan.n;k++){
@@ -1642,8 +1654,7 @@ function simOrgs(dt){
         }
       } else {
         // 有性生殖 → Breeding.cross
-        let mate=null,md=.06;
-        organisms.forEach((o2,j)=>{if(j===oi||!o2.alive||o2.stage!=='adult')return;const ok=o.st===1&&o2.st===1||(o.gt===0||o2.gt===0||(o.gt===1&&o2.gt===2)||(o.gt===2&&o2.gt===1));if(!ok)return;const du=o.u-o2.u,dv=o.v-o2.v,d=Math.sqrt(du*du+dv*dv);if(d<md){md=d;mate=o2;}});
+        const mate=mate0;
         const bearer=mate&&(o.gt===1?o:mate);
         if(mate&&bearer.e>Life.reproPlan(bearer.g,bearer.grade).budget+.1){   // 産む側に繁殖予算がなければ見送る
           o.rt=o.gt===1?1.0:.25; mate.rt=.25;
@@ -1753,7 +1764,7 @@ function updateChemistry(dt,effSpd){
   // 光合成バイオマスに応じて酸素が蓄積（酸素革命）。約24億年前から本格化
   const eraFactor=simY<2.6e9?1:.15;
   const o2gen=photoBiomass*0.004*eraFactor;
-  O2=Math.max(0,Math.min(1,O2+o2gen - O2*0.0002));
+  O2=Math.max(0,Math.min(Evo.o2Ceiling(simY),O2+o2gen - O2*0.0002));
   photoBiomass*=0.5; // 減衰
   // CO2は光合成で固定され減少、CH4は酸素で酸化され減少
   globalCO2=Math.max(0.05,0.95-O2*0.75);

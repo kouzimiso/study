@@ -41,7 +41,7 @@ const REQ=[
   null,
   {o2:.004,txt:'酸素 ≥ 0.4%（大酸化イベント後）',gene:g=>true},
   {o2:.004,txt:'接着 ≥ 0.5（分裂後も離れない）',gene:g=>g[3]>=.5},
-  {o2:.006,txt:'接着 ≥ 0.6・幹細胞 ≥ 0.5（体細胞と生殖細胞の分業）',gene:g=>g[3]>=.6&&g[9]>=.5},
+  {o2:.011,txt:'酸素 ≥ 1.1%（新原生代の酸化）・接着 ≥ 0.6・幹細胞 ≥ 0.5（体細胞と生殖細胞の分業）',gene:g=>g[3]>=.6&&g[9]>=.5},   // 動物の多細胞化は新原生代（約8〜6億年前）
   {o2:.012,txt:'酸素 ≥ 1.2%（新原生代の酸化）・神経 ≥ 0.3（神経網）',gene:g=>g[4]>=.3},
   {o2:.02,txt:'酸素 ≥ 2%・筋肉 ≥ 0.45・神経 ≥ 0.4（中枢神経）',gene:g=>g[1]>=.45&&g[4]>=.4},
   {o2:.04,txt:'酸素 ≥ 4%・感覚 ≥ 0.45（眼）・運動 ≥ 0.5 または装甲 ≥ 0.35',gene:g=>g[7]>=.45&&(g[17]>=.5||g[2]>=.35)},
@@ -52,15 +52,16 @@ const REQ=[
 // 植物の系統: 0→1→2→3（海藻）→7（陸上植物）。陸上化にはオゾン層（酸素）と陸に接していることが要る
 const PLANT_LAND={o2:.04,txt:'酸素 ≥ 4%（オゾン層が紫外線を遮る）・陸に接している',gene:g=>true,onLand:true};
 
-// ---- 段階ごとの遺伝子の上限（実際の遺伝子に適用。次の段階の条件より少し上に置き、進化の余地を残す） ----
+// ---- 段階ごとの遺伝子の上限（実際の遺伝子に適用。次の段階の条件より 0.15 以上上に置き、進化の余地を残す。
+//      以前は条件のすぐ上（差0.05）で、遺伝子がその狭い帯に入らないと次へ進めず、進化が止まりやすかった） ----
 // 16:体格 4:神経 7:感覚 1:筋肉 2:装甲 22:攻撃 17:運動
 const CAPS=[
   {16:.06,4:.2,7:.3,1:.3,2:.3,22:.5},
   {16:.12,4:.3,7:.4,1:.4,2:.35},
   {16:.18,4:.3,7:.4,1:.45,2:.35},
-  {16:.35,4:.35,7:.45,1:.5,2:.4},
-  {16:.45,4:.45,7:.5,1:.5,2:.4},
-  {16:.5,4:.55,7:.5,1:.65,2:.4},
+  {16:.35,4:.45,7:.45,1:.5,2:.4},
+  {16:.45,4:.55,7:.5,1:.6,2:.4},
+  {16:.5,4:.55,7:.6,1:.65,2:.4},
   {16:.6,4:.65,7:.7,1:.7,2:.7},
   {16:.7,4:.7,7:.75,1:.8},
   {16:.75,4:.75,7:.8,1:.85},
@@ -77,9 +78,28 @@ function canAdvance(grade,g,env){
   if(r.onLand&&!env.onLand)return false;
   return r.gene(g);
 }
-// 遺伝子を段階の上限に収める（その場で書き換える）
-function constrain(g,grade){const c=CAPS[Math.max(0,Math.min(MAXG,grade|0))];for(const k in c)if(g[k]>c[k])g[k]=c[k];return g;}
+// 到達した段階の特徴は失われない（体制の固定）: 動物の系統は、到達済みの段階の条件を遺伝子の下限として保つ。
+// 以前は段階に上がった後、維持コストのかかる遺伝子（神経・筋肉・接着など）が選択で下がり、
+// 段階4の系統が神経0.2・筋肉0.2まで落ちて、次の段階（神経0.4・筋肉0.45）へ進めなくなっていた
+const FLOORS=[{},{},{3:.5},{3:.6,9:.5},{4:.3},{1:.45,4:.4},{7:.45},{1:.55},{0:.35},{5:.5}];
+// 遺伝子を段階の上限に収め、動物は到達済みの段階の下限を保つ（その場で書き換える）
+function constrain(g,grade){const gr=Math.max(0,Math.min(MAXG,grade|0)),c=CAPS[gr];for(const k in c)if(g[k]>c[k])g[k]=c[k];
+  // 下限は条件よりわずかに上に置く（遺伝子は Float32 なので、0.45 がちょうどだと 0.4499… になり条件を割る）
+  if(!isPlant(g))for(let k=1;k<=gr;k++){const f=FLOORS[k];for(const i in f)if(g[i]<f[i]+1e-4)g[i]=Math.min(f[i]+1e-4,c[i]!=null?c[i]:1);}
+  return g;}
 
+// 大気の酸素の上限（地球史）: 光合成が始まっても、酸素は海の鉄・火山ガスなどの吸収源に消費され、長く低いままだった。
+//   大酸化イベント（約24億年前）までほぼ0、その後「退屈な10億年」は現在の数%程度、
+//   新原生代（約8〜5.4億年前）に上昇して現在の値に近づいた（Lyons, Reinhard & Planavsky 2014 Nature 506:307）。
+// 以前は光合成の量だけで増えたため、25億年前に左右相称動物（酸素2%が条件）が現れるなど、進化が地球史より大きく早かった。
+// 未来（simY<0）は上限なし
+function o2Ceiling(sy){
+  if(sy<=0)return 1;
+  const P=[[2.45e9,.0005],[2.4e9,.01],[0.8e9,.01],[0.635e9,.02],[0.54e9,.06],[0.4e9,.15],[0.3e9,.3]];
+  if(sy>=P[0][0])return P[0][1];
+  for(let i=1;i<P.length;i++)if(sy>=P[i][0]){const [y0,v0]=P[i-1],[y1,v1]=P[i];return v0+(v1-v0)*(y0-sy)/(y0-y1);}
+  return .3;
+}
 // ---- 世界の記録（各段階に最初に到達した時刻と系統） ----
 // first: 動物（と微生物）の系統が各段階に最初に到達した記録、firstPlant: 植物の系統の記録
 const world={max:0,first:{},firstPlant:{},landPlants:false};
@@ -150,6 +170,6 @@ function label(grade,g){const G=GRADES[Math.max(0,Math.min(MAXG,grade|0))];retur
 // 次の段階の条件の説明（パネル表示用）
 function nextReqText(grade,g){const r=reqFor(grade,g);return r?r.txt:'';}
 
-const api={crossGrade,efficiency,GRADES,MAXG,REQ,CAPS,world,onAdvance:null,assign,canAdvance,constrain,nextGrade,phenotype,build,colonyCells,label,nextReqText,reset,record};
+const api={o2Ceiling,FLOORS,crossGrade,efficiency,GRADES,MAXG,REQ,CAPS,world,onAdvance:null,assign,canAdvance,constrain,nextGrade,phenotype,build,colonyCells,label,nextReqText,reset,record};
 return api;
 })();
