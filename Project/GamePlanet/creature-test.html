@@ -569,6 +569,28 @@ test('鞭毛は体を動かす: 片側に鞭毛がある塊は進み、鞭毛の
     const c=F3.newClump(w,cells,null);w.clumps=[c];c.e=50;
     const c0=F3.centroid(c.cells);for(let i=0;i<300;i++)F3.step(w);const c1=F3.centroid(w.clumps[0].cells);return Math.hypot(c1[0]-c0[0],c1[1]-c0[1],c1[2]-c0[2]);};
   const a=mk(true),b=mk(false);assert(a>3*b+1,'鞭毛あり '+a.toFixed(2)+' / なし '+b.toFixed(2));});
+test('捕食者のエネルギー収支: 獲物がいなければ動き回って飢え死にし、遠くの獲物には気づかない',()=>{
+  const w=F3.createWorld({seed:2,predators:3,initial:0,food:0});const n0=w.preds.length;
+  for(let i=0;i<4000;i++)F3.step(w);assert(n0>0&&w.stats.predStarved>=1,'飢え死に '+w.stats.predStarved+'/'+n0);
+  const w2=F3.createWorld({seed:2,predators:1,initial:0,food:0});const c=F3.randomClump(w2,6);w2.clumps=[c];const p=w2.preds[0];p.p=[0,0,0];
+  const off=[50,0,0],c0=F3.centroid(c.cells);c.cells.forEach(x=>{x.p=[x.p[0]-c0[0]+off[0],x.p[1]-c0[1],x.p[2]-c0[2]];});
+  F3.step(w2);assert(!p.target,'遠く（50）の獲物に気づいた');});
+test('植物は一部をかじられても死なず、設計図どおりに再生する。子は小さな芽から設計図の大きさまで育つ',()=>{
+  const w=F3.createWorld({seed:8,predators:0,initial:0,food:0,light:1});
+  const c=F3.randomClump(w,20,'photo');w.clumps=[c];c.e=30;const N=c.tpl.length;
+  c.cells.splice(0,6);F3.relink(c);
+  for(let i=0;i<600;i++)F3.step(w);
+  assert(c.alive&&c.cells.length>=N-1,'再生 '+c.cells.length+'/'+N);assert(w.stats.regrown>=4,'regrown '+w.stats.regrown);
+  const w2=F3.createWorld({seed:9,predators:0,initial:0,food:0,light:1});const a=F3.randomClump(w2,24,'photo');w2.clumps=[a];a.e=40;a.age=200;
+  let kid=null;for(let i=0;i<800&&!kid;i++){F3.step(w2);kid=w2.clumps.find(x=>x!==a);}
+  assert(kid,'子が生まれない');const k0=kid.cells.length;assert(k0<kid.tpl.length*0.5,'芽が大きすぎる '+k0+'/'+kid.tpl.length);
+  kid.e=30;for(let i=0;i<1500;i++)F3.step(w2);assert(kid.cells.length>=kid.tpl.length*0.85,'育たない '+kid.cells.length+'/'+kid.tpl.length);});
+test('草食: 消化細胞をもつ動物は植物の光合成細胞をかじって食べる',()=>{
+  const w=F3.createWorld({seed:4,predators:0,initial:0,food:0});
+  const plant=F3.newClump(w,Array.from({length:8},(_,i)=>({p:[i*2,0,0],v:[0,0,0],t:'photo',r:1})),null);
+  const eater=F3.newClump(w,[{p:[-2,0,0],v:[0,0,0],t:'digest',r:1},{p:[-4,0,0],v:[0,0,0],t:'stem',r:1}],null);
+  w.clumps=[plant,eater];eater.e=5;const e0=eater.e;for(let i=0;i<30;i++)F3.step(w);
+  assert(w.stats.grazed>=1&&plant.alive,'grazed '+w.stats.grazed);});
 test('ゲームへ: 3D の細胞の配置 [x,y,z,型,半径] は半径1に正規化され、段階6まではメッシュの体（浮遊）、段階7からは体制に変わる',()=>{
   const w=F3.createWorld({seed:6});for(let i=0;i<3000;i++)F3.step(w);const c=w.clumps.reduce((a,b)=>b.cells.length>a.cells.length?b:a);
   const o=F3.toOrganism(c,w);assert(o.cells.length===c.cells.length&&o.cells[0].length===5,'配置');
@@ -576,8 +598,9 @@ test('ゲームへ: 3D の細胞の配置 [x,y,z,型,半径] は半径1に正規
   assert(o.grade>=3&&o.grade<=6,'段階 '+o.grade);
   const m=Evo.build(Float32Array.from(o.g),Math.min(o.grade,6),o.form,o.cells);assert(m.plan==='cellmesh'&&m.mesh&&m.mesh.f.length>=36,m.plan);
   const R=Rig.create(m,{scale:1,x:0,y:0,heading:0,env:()=>({z:0,n:[0,0,1],water:null})});Rig.setGoal(R,30,0);for(let i=0;i<60;i++)Rig.step(R,1/30);
-  assert(R.mode==='float'&&Rig.center(R).every(Number.isFinite),R.mode);
-  const mo=R.organs.find(x=>x.type==='mesh');assert(mo&&mo.a.t==='T','メッシュは胴に付く');
+  // 動物の塊は浮遊して泳ぎ、植物（光合成の多い塊）はその場にとどまる
+  assert((o.trophic==='plant'?R.mode==='plant':R.mode==='float')&&Rig.center(R).every(Number.isFinite),R.mode+' / '+o.trophic);
+  const mo=R.organs.find(x=>x.type==='mesh');assert(mo&&(mo.a.t==='T'||mo.a.t==='S'),'メッシュは体に付く');
   const m7=Evo.build(Evo.constrain(Float32Array.from(o.g),7),7,o.form,o.cells);assert(m7.plan!=='cellmesh','段階7でもメッシュのまま');
   assert(F3.meshOf(o.cells)===F3.meshOf(o.cells),'同じ形のメッシュは使い回す');});
 }

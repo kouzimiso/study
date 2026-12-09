@@ -112,8 +112,8 @@ details summary{cursor:pointer;color:var(--acc)}
         <label>速さ</label><select id="speed3"><option value="1">×1</option><option value="3" selected>×3</option><option value="8">×8</option><option value="20">×20</option></select>
       </div>
       <div class="row">
-        <label>捕食者 <span id="pred3v">5</span></label><input type="range" id="pred3" min="0" max="12" step="1" value="5">
-        <label>餌 <span id="food3v">240</span></label><input type="range" id="food3" min="40" max="500" step="20" value="240">
+        <label title="捕食者は動くとエネルギーを使い、食べられなければ飢えて死に、よく食べると殖えます。これは数の上限です">捕食者（上限） <span id="pred3v">5</span></label><input type="range" id="pred3" min="0" max="12" step="1" value="5">
+        <label>餌 <span id="food3v">360</span></label><input type="range" id="food3" min="60" max="800" step="20" value="360">
         <label>光 <span id="light3v">0.6</span></label><input type="range" id="light3" min="0" max="1" step="0.05" value="0.6">
       </div>
       <canvas id="tank" width="960" height="600"></canvas>
@@ -122,6 +122,10 @@ details summary{cursor:pointer;color:var(--acc)}
         <div class="stat"><b id="s3-n">0</b><span>塊の数</span></div>
         <div class="stat"><b id="s3-max">0</b><span>最大の塊（細胞数）</span></div>
         <div class="stat"><b id="s3-gen">0</b><span>最高の世代</span></div>
+        <div class="stat"><b id="s3-pl">0</b><span>🌿 植物（光合成の多い塊）</span></div>
+        <div class="stat"><b id="s3-an">0</b><span>🐛 動く塊（鞭毛・筋肉）</span></div>
+        <div class="stat"><b id="s3-pr">0</b><span>🦠 捕食者（口の大きさ）</span></div>
+        <div class="stat"><b id="s3-rg">0</b><span>🌱 再生した細胞</span></div>
       </div>
       <div id="log3"></div>
       <h2 style="margin-top:10px">🏅 生き残った形 <span id="hcount" class="tag">0</span> <span style="color:var(--dim);font-size:11px;font-weight:normal">（選ぶと右の「🔺 形づくり」で 3D の体に変換します。水槽の塊をクリックしても選べます）</span></h2>
@@ -369,7 +373,7 @@ $('b3-start').onclick=start3;
 $('b3-play').onclick=()=>{run3=!run3;$('b3-play').textContent=run3?'⏸':'▶';$('b3-play').classList.toggle('on',run3);};
 function sync3(){$('pred3v').textContent=$('pred3').value;$('food3v').textContent=$('food3').value;$('light3v').textContent=(+$('light3').value).toFixed(2);
   if(!W3)return;W3.foodN=+$('food3').value;W3.light=+$('light3').value;const np=+$('pred3').value;
-  while(W3.preds.length<np)W3.preds.push({p:[0,0,W3.env==='floor'?3:0],r:4.5,dir:[1,0,0],cool:0,target:null});W3.preds.length=np;}
+  W3.predMax=np;if(W3.preds.length>np)W3.preds.length=np;}
 ['pred3','food3','light3'].forEach(id=>$(id).addEventListener('input',sync3));sync3();
 
 // ---- 水槽の 3D 描画 ----
@@ -382,7 +386,7 @@ function orbit(el,st){let drag=null;
   el.addEventListener('wheel',e=>{e.preventDefault();st.dist*=Math.exp(e.deltaY*0.001);},{passive:false});}
 function init3T(){if(T3D||!HAS3D)return;
   const cv=$('tank'),renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true});renderer.outputEncoding=THREE.sRGBEncoding;
-  const scene=new THREE.Scene();scene.background=new THREE.Color(0x04121a);scene.fog=new THREE.Fog(0x04121a,120,320);
+  const scene=new THREE.Scene();scene.background=new THREE.Color(0x04121a);scene.fog=new THREE.Fog(0x04121a,200,520);
   const camera=new THREE.PerspectiveCamera(45,cv.width/cv.height,0.5,2000);
   scene.add(new THREE.HemisphereLight(0xcfe8ff,0x203028,0.75));const sun=new THREE.DirectionalLight(0xffffff,0.9);sun.position.set(40,120,60);scene.add(sun);
   const sph=new THREE.SphereGeometry(1,12,9);
@@ -391,7 +395,7 @@ function init3T(){if(T3D||!HAS3D)return;
   const preds=new THREE.InstancedMesh(new THREE.SphereGeometry(1,20,14),new THREE.MeshStandardMaterial({color:0xff8a70,transparent:true,opacity:0.35,roughness:0.3,depthWrite:false}),32);preds.frustumCulled=false;scene.add(preds);
   const mouths=new THREE.InstancedMesh(sph,new THREE.MeshBasicMaterial({color:0x401010}),32);mouths.frustumCulled=false;scene.add(mouths);
   const ring=new THREE.Mesh(new THREE.TorusGeometry(1,0.06,6,40),new THREE.MeshBasicMaterial({color:0xffe680}));ring.visible=false;scene.add(ring);
-  const st={yaw:0.6,pitch:0.45,dist:150,auto:true};
+  const st={yaw:0.6,pitch:0.45,dist:225,auto:true};
   T3D={renderer,scene,camera,cells,food,preds,mouths,ring,st,map:[],stat:null};
   st.click=e=>{if(!W3)return;const rc=cv.getBoundingClientRect(),m=new THREE.Vector2((e.clientX-rc.left)/rc.width*2-1,-(e.clientY-rc.top)/rc.height*2+1);
     const ray=new THREE.Raycaster();ray.setFromCamera(m,camera);const hit=ray.intersectObject(cells);
@@ -435,7 +439,7 @@ function renderHall(){const el=$('hall');const list=W3?W3.hall:[];$('hcount').te
   el.innerHTML='';list.forEach(h=>{const o=hallOrg(h);const d=document.createElement('div');d.className='card'+(sel3Org&&sel3Org._hid===h.id?' sel':'');
     d.innerHTML=`<canvas width="160" height="160"></canvas><div><div class="nm">${o.name}</div><div class="meta">${h.cells.length}細胞・${o.mc.types}型 ／ 世代${h.gen}<br>子 ${h.kids} ／ 移動 ${h.dist} ／ 餌 ${h.eaten}</div></div>`;
     drawCells3(d.querySelector('canvas'),o.cells);d.onclick=()=>{o._hid=h.id;choose3(o);};el.appendChild(d);});}
-function pick3Live(c){const o=F3.toOrganism(c,W3);o._hid=c.id;choose3(o);}
+function pick3Live(c){const o=F3.toOrganism(Object.assign({},c,{cells:(c.tpl||c.cells).map(x=>({p:x.p,t:x.t,r:x.r}))}),W3);o._hid=c.id;choose3(o);}   // おとなの形（設計図）で調べる
 function choose3(o){sel3Org=o;o.kind='3d';o.t=W3?W3.t:0;pick(o);showMesh(o);renderHall();}
 
 // ---- 形づくり（メッシュ）ビューア ----
@@ -488,6 +492,9 @@ function renderMV(dt){if(!MV||!MV.parts||$('pmesh').style.display==='none')retur
 let lastEv3=-1;
 function render3Stats(){if(!W3)return;$('s3-t').textContent=W3.t;$('s3-n').textContent=W3.clumps.length;
   $('s3-max').textContent=W3.clumps.reduce((a,c)=>Math.max(a,c.cells.length),0);$('s3-gen').textContent=W3.clumps.reduce((a,c)=>Math.max(a,c.gen),0);
+  const pl=W3.clumps.filter(c=>c.cells.filter(x=>x.t==='photo').length>=c.cells.length*0.3).length;
+  $('s3-pl').textContent=pl;$('s3-an').textContent=W3.clumps.filter(c=>c.cells.some(x=>x.t==='flagella'||x.t==='muscle')&&c.cells.filter(x=>x.t==='photo').length<c.cells.length*0.3).length;
+  $('s3-pr').textContent=W3.preds.length+(W3.preds.length?'（'+(W3.preds.reduce((a,p)=>a+p.r,0)/W3.preds.length).toFixed(1)+'）':'');$('s3-rg').textContent=W3.stats.regrown;
   if(W3.events.length!==lastEv3){lastEv3=W3.events.length;$('log3').innerHTML=W3.events.filter(e=>e.kind!=='immig').slice(-30).reverse().map(e=>`<div><span class="t" style="color:var(--dim);margin-right:6px">t=${e.t}</span>${e.text}</div>`).join('');}
   const hs=W3.hall.map(h=>h.id+':'+h.kids).join(',');if(hs!==lastHall){lastHall=hs;renderHall();}}
 

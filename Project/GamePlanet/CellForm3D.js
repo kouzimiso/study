@@ -50,19 +50,23 @@ const COST={stem:.0003,flagella:.0006,photo:.0004,armor:.0003,sensor:.00045,dige
 function createWorld(opts){
   opts=opts||{};
   const seed=opts.seed!=null?opts.seed:(Math.random()*1e9)|0;
-  const w={seed,rand:mulberry32(seed),t:0,env:opts.env||'water',L:opts.size||70,
-    founder:opts.founder||null,popMax:opts.pop||24,light:opts.light!=null?opts.light:0.6,foodN:opts.food!=null?opts.food:240,
-    clumps:[],food:[],preds:[],nextId:1,hall:[],events:[],stats:{born:0,eaten:0,starved:0,old:0,bites:0},firsts:{}};
-  const np=opts.predators!=null?opts.predators:5;
-  for(let k=0;k<np;k++)w.preds.push({p:[(w.rand()-.5)*w.L,(w.rand()-.5)*w.L,w.env==='floor'?3:(w.rand()-.5)*w.L*0.6],r:4.5,dir:randDir(w.rand),cool:0,target:null});
+  // 水槽は広め（1辺 110 細胞分）。捕食者は遠くの獲物には気づかず、追いかけるにもエネルギーがいる
+  const w={seed,rand:mulberry32(seed),t:0,env:opts.env||'water',L:opts.size||110,
+    founder:opts.founder||null,popMax:opts.pop||40,light:opts.light!=null?opts.light:0.6,foodN:opts.food!=null?opts.food:360,
+    predMax:opts.predators!=null?opts.predators:5,
+    clumps:[],food:[],preds:[],nextId:1,hall:[],events:[],stats:{born:0,eaten:0,starved:0,old:0,bites:0,grazed:0,regrown:0,predBorn:0,predStarved:0},firsts:{},noPred:0};
+  const np=Math.min(w.predMax,Math.max(0,Math.ceil(w.predMax*0.6)));
+  for(let k=0;k<np;k++)w.preds.push(newPred(w,4.5));
   for(let i=0;i<w.foodN;i++)w.food.push(newFood(w));
-  const n0=opts.initial||Math.min(w.popMax,14);
-  for(let i=0;i<n0;i++){const c=randomClump(w,6+Math.floor(w.rand()*16));place(w,c);w.clumps.push(c);}
+  const n0=opts.initial!=null?opts.initial:Math.min(w.popMax,26);
+  // 生態系の土台は植物（光合成する塊）。はじめの塊の半分は光合成細胞の多い塊にする（実際の生物量の大半は植物: Bar-On et al. 2018）
+  for(let i=0;i<n0;i++){const c=randomClump(w,6+Math.floor(w.rand()*16),i%2===0?'photo':null);place(w,c);w.clumps.push(c);}
   log(w,'start','🧊 3D の水槽に、細胞がたまたま集まった塊を '+n0+' 個入れた（'+(w.env==='floor'?'海底':'水中')+'）');
   return w;
 }
 function log(w,kind,text){w.events.push({t:w.t,kind,text});if(w.events.length>200)w.events.shift();}
 function first(w,key,text){if(w.firsts[key])return;w.firsts[key]=w.t;log(w,key,text);}
+function newPred(w,r,at){return{p:at?at.slice():[(w.rand()-.5)*w.L,(w.rand()-.5)*w.L,w.env==='floor'?3:(w.rand()-.5)*w.L*0.6],r,dir:randDir(w.rand),cool:0,target:null,e:3,chase:0,age:0,id:w.nextId++};}
 function newFood(w){const h=w.L/2;return{p:[(w.rand()-.5)*w.L*.95,(w.rand()-.5)*w.L*.95,w.env==='floor'?0.6:(w.rand()-.5)*w.L*.95],e:1};}
 function place(w,c){const h=w.L*0.4,ctr=centroid(c.cells),to=[(w.rand()-.5)*2*h,(w.rand()-.5)*2*h,w.env==='floor'?2:(w.rand()-.5)*2*h];
   c.cells.forEach(x=>{x.p=add(sub(x.p,ctr),to);x.v=[0,0,0];});}
@@ -72,17 +76,61 @@ function drawType(w,from){
   // 始祖の型の割合から引く。ただし 3 割は他の型も出る（偶然の集合: 周りの別の細胞も混ざる）
   const tc=from||(w.founder&&w.founder.types&&w.rand()<0.7?w.founder.types:null);
   if(tc){let s=0;for(const k in tc)if(TI[k]!=null)s+=tc[k];let r=w.rand()*s;for(const k in tc){if(TI[k]==null)continue;r-=tc[k];if(r<=0)return k;}}
-  return['stem','flagella','photo','armor','sensor','digest','muscle','toxin'][Math.floor(w.rand()*8)];
+  const all=['stem','flagella','photo','armor','sensor','digest','muscle','toxin','nerve','transport','chemo'];return all[Math.floor(w.rand()*all.length)];
 }
 function centroid(cells){let c=[0,0,0];cells.forEach(x=>{c=add(c,x.p);});return mul(c,1/Math.max(1,cells.length));}
 
 // ---------------------------------------------------------------- 塊（体）
-function newClump(w,cells,parent){
+function newClump(w,cells,parent,tpl){
   const c={id:w.nextId++,cells,links:[],e:1.5+cells.length*0.12,age:0,gen:parent?parent.gen+1:0,lin:parent?parent.lin:0,kids:0,eaten:0,
     alive:true,dist:0,last:null,escape:0,ph:w.rand()*6.283,freq:0.18+w.rand()*0.1,born:w.t,parent:parent?parent.id:0,
     wave:parent&&parent.wave?parent.wave.map(v=>v+(w.rand()-.5)*0.15):mul(randDir(w.rand),0.2+w.rand()*0.6)};
   if(!c.lin)c.lin=c.id;
+  // 体の設計図（おとなの形）。子は設計図の一部（小さな芽）として生まれ、設計図どおりに育つ。かじられた体も設計図に向けて再生する
+  if(tpl){c.tpl=tpl;}
+  else{const ctr=centroid(cells);c.tpl=cells.map(x=>({p:sub(x.p,ctr),t:x.t,r:x.r}));cells.forEach((x,i)=>{x.k=i;});}
+  setTemplate(c);c.had=new Set(cells.map(x=>x.k));
   relink(c);return c;
+}
+// 設計図のつながり（接している細胞どうし）と、芽から育つ順番（中心に近い細胞から幅優先）
+function setTemplate(c){
+  const T=c.tpl,n=T.length,adj=T.map(()=>[]);
+  for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)if(len(sub(T[i].p,T[j].p))<(T[i].r+T[j].r)*1.2){adj[i].push(j);adj[j].push(i);}
+  let s0=0,bd=1e9;T.forEach((x,i)=>{const d=len(x.p);if(d<bd){bd=d;s0=i;}});
+  const order=[s0],seen=new Set([s0]);for(let q=0;q<order.length;q++)for(const b of adj[order[q]])if(!seen.has(b)){seen.add(b);order.push(b);}
+  T.forEach((x,i)=>{if(!seen.has(i))order.push(i);});
+  c.tadj=adj;c.order=order;
+}
+// 設計図の座標 → いまの体の座標（Horn 1987 の四元数法で、いまある細胞に最もよく重なる回転と平行移動を求める）
+function fitFrame(c){
+  const cs=c.cells.filter(x=>x.k!=null&&c.tpl[x.k]);
+  const P=cs.map(x=>x.p),Q=cs.map(x=>c.tpl[x.k].p),n=P.length;
+  if(!n)return null;
+  let pc=[0,0,0],qc=[0,0,0];for(let i=0;i<n;i++){pc=add(pc,P[i]);qc=add(qc,Q[i]);}pc=mul(pc,1/n);qc=mul(qc,1/n);
+  if(n<3)return{rot:v=>v,pc,qc};
+  const S=[[0,0,0],[0,0,0],[0,0,0]];
+  for(let i=0;i<n;i++){const a=sub(Q[i],qc),b=sub(P[i],pc);for(let r=0;r<3;r++)for(let k=0;k<3;k++)S[r][k]+=a[r]*b[k];}
+  const[[xx,xy,xz],[yx,yy,yz],[zx,zy,zz]]=S;
+  const N=[[xx+yy+zz,yz-zy,zx-xz,xy-yx],[yz-zy,xx-yy-zz,xy+yx,zx+xz],[zx-xz,xy+yx,-xx+yy-zz,yz+zy],[xy-yx,zx+xz,yz+zy,-xx-yy+zz]];
+  let sh=0;N.forEach(r=>r.forEach(v=>{sh+=Math.abs(v);}));
+  let q=c._q||[1,0,0,0];
+  for(let it=0;it<30;it++){const u=[0,1,2,3].map(r=>N[r][0]*q[0]+N[r][1]*q[1]+N[r][2]*q[2]+N[r][3]*q[3]+sh*q[r]);const l=Math.hypot(...u)||1;q=u.map(v=>v/l);}
+  c._q=q;const[w0,x0,y0,z0]=q;
+  const rot=v=>{const t=mul(cross([x0,y0,z0],v),2);return add(add(v,mul(t,w0)),cross([x0,y0,z0],t));};
+  return{rot,pc,qc};
+}
+// 成長と再生: 設計図にあって体にない細胞を、すでにある隣の細胞のそばに 1 つ作る
+function grow(w,c){
+  const cs=c.cells,have=new Set(cs.map(x=>x.k));if(have.size>=c.tpl.length)return false;
+  const fr=fitFrame(c);if(!fr)return false;
+  for(const k of c.order){if(have.has(k)||!c.tadj[k].some(j=>have.has(j)))continue;
+    const T=c.tpl[k],p=add(fr.rot(sub(T.p,fr.qc)),fr.pc);
+    if(cs.some(o=>len(sub(o.p,p))<(o.r+T.r)*0.85))continue;
+    cs.push({p,v:[0,0,0],t:T.t,r:T.r,k});
+    if(c.had.has(k)){w.stats.regrown++;first(w,'regrow','🌱 かじられた塊が、なくした細胞を設計図どおりに作り直した（再生）');}
+    else{c.had.add(k);w.stats.grown=(w.stats.grown||0)+1;}
+    return true;}
+  return false;
 }
 // 接している細胞どうし（強いばね）と、共通の隣をもつ細胞どうし（弱いばね: 形を保つ）を結ぶ
 function relink(c){
@@ -94,6 +142,11 @@ function relink(c){
   for(let m=0;m<n;m++){const a=nb[m];for(let x=0;x<a.length;x++)for(let y=x+1;y<a.length;y++){const i=Math.min(a[x],a[y]),j=Math.max(a[x],a[y]),key=i*4096+j;
     if(has.has(key))continue;has.add(key);L.push({i,j,rest:len(sub(cs[i].p,cs[j].p)),k:0.35,ph:ph(i,j)});}}
   c.links=L;c.nb=nb.map(a=>a.length);
+  // 表面からの深さ（接触のつながりをたどる）と、近くに輸送細胞があるか（2つ先まで）
+  const depth=new Array(n).fill(-1),q=[];for(let i=0;i<n;i++)if(nb[i].length<7){depth[i]=0;q.push(i);}
+  while(q.length){const a=q.shift();for(const b of nb[a])if(depth[b]<0){depth[b]=depth[a]+1;q.push(b);}}
+  c.depth=depth.map(d=>d<0?0:d);
+  c.supplied=cs.map((x,i)=>x.t==='transport'||nb[i].some(j=>cs[j].t==='transport'||nb[j].some(k=>cs[k].t==='transport')));
 }
 // 表面のどこかに 1 個くっつける（偶然の集合 / 出芽）。成功したら細胞を返す
 function stick(w,cl,type,near){
@@ -113,9 +166,10 @@ function stick(w,cl,type,near){
   if(!best)return null;
   const x={p:best,v:[0,0,0],t:type,r};cs.push(x);return x;
 }
-function randomClump(w,n){
+function randomClump(w,n,bias){
   const cl={cells:[]};
-  for(let i=0;i<n;i++)stick(w,cl,drawType(w));
+  const pickB=()=>Array.isArray(bias)?bias[Math.floor(w.rand()*bias.length)]:bias;
+  for(let i=0;i<n;i++)stick(w,cl,bias&&w.rand()<0.55?pickB():drawType(w));
   return newClump(w,cl.cells,null);
 }
 
@@ -124,6 +178,9 @@ function step(w){
   w.t++;
   const sub_=2,dt=0.12;
   for(let s=0;s<sub_;s++)for(const c of w.clumps)physics(w,c,dt);
+  // 光の取り合い: 水槽に届く光の量は決まっていて、光合成する表面の細胞で分ける（植物が増えすぎると 1 細胞あたりの光が減る）
+  let ps=0;for(const c of w.clumps)c.cells.forEach((x,i)=>{if(x.t==='photo'&&(!c.nb||c.nb[i]<7))ps++;});
+  w.lightShare=Math.min(1,(w.lightCap||500)/Math.max(1,ps));
   for(const c of w.clumps){ecology(w,c);}
   predators(w);
   reproduce(w);
@@ -131,7 +188,10 @@ function step(w){
   if(w.clumps.some(c=>!c.alive))w.clumps=w.clumps.filter(c=>c.alive);
   for(let k=0;k<2;k++)if(w.food.length<w.foodN&&w.rand()<0.6)w.food.push(newFood(w));
   // 全滅しないように、少なくなったら新しい偶然の塊が流れ込む
-  if(w.clumps.length<6&&w.t%40===0){const c=randomClump(w,6+Math.floor(w.rand()*14));place(w,c);w.clumps.push(c);log(w,'immig','🫧 新しい細胞の塊が流れ込んだ');}
+  if(w.clumps.length<8&&w.t%40===0){const c=randomClump(w,6+Math.floor(w.rand()*14),w.rand()<0.5?'photo':null);place(w,c);w.clumps.push(c);log(w,'immig','🫧 新しい細胞の塊が流れ込んだ');}
+  // 動物（光合成の少ない塊）がほとんどいなくなったら、ときどき動く塊が流れ込む（動物のすき間を探り続ける）
+  if(w.t%200===100){const an=w.clumps.filter(c=>c.cells.filter(x=>x.t==='photo').length<c.cells.length*0.3).length;
+    if(an<3){const c=randomClump(w,8+Math.floor(w.rand()*14),['flagella','digest','muscle','sensor','nerve']);place(w,c);w.clumps.push(c);log(w,'immig','🫧 動く細胞の塊が流れ込んだ');}}
   if(w.t%50===0)hallOfFame(w);
 }
 
@@ -151,9 +211,17 @@ function physics(w,c,dt){
   for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){const d=sub(cs[j].p,cs[i].p),s=cs[i].r+cs[j].r,L2=dot(d,d);
     if(L2<s*s*0.9){const L=Math.sqrt(L2)||1e-6,f=(s*0.95-L)*1.5;if(f>0){const u=mul(d,1/L);F[i]=sub(F[i],mul(u,f));F[j]=add(F[j],mul(u,f));}}}
   // 推進: 鞭毛細胞は体の外側へ向けて水をかき、反作用で体を内側へ押す（表面にある鞭毛だけ）
+  let th=[0,0,0];
   for(let i=0;i<n;i++){const x=cs[i];if(x.t!=='flagella'||(c.nb&&c.nb[i]>=7))continue;
     const o=sub(x.p,ctr),L=len(o);const u=L>1e-6?mul(o,1/L):[1,0,0];
-    F[i]=sub(F[i],mul(u,1.1*burst*(0.8+0.2*Math.sin(t*2+i))));}
+    const f=mul(u,-1.1*burst*(0.8+0.2*Math.sin(t*2+i)));F[i]=add(F[i],f);th=add(th,f);}
+  c.thrust=th;
+  // 舵取り: 感覚細胞が見つけた方向（餌・逃げる先）へ、神経細胞が体全体の向きを回して推進の向きをそろえる
+  //   回す力は神経細胞の割合で強くなる（神経がないと、感覚があっても体はばらばらに動いて向きを変えられない）
+  if(c.steer){const tv=len(th)>0.3?th:(c.vel&&len(c.vel)>0.02?c.vel:null);
+    if(tv){const ax=cross(norm(tv),c.steer.dir),s_=len(ax);
+      if(s_>1e-4){const om=mul(ax,c.steer.gain/s_*Math.min(1,s_*3));
+        for(let i=0;i<n;i++){const r_=sub(cs[i].p,ctr);F[i]=add(F[i],cross(om,r_));}}}}
   // 水の抵抗: 細胞ごとの等方抵抗（ストークス）＋つながりごとの異方抵抗（横向き Cn は縦向き Ct の 2 倍）
   for(let i=0;i<n;i++)F[i]=sub(F[i],mul(cs[i].v,0.35));
   const floor=w.env==='floor';
@@ -178,10 +246,38 @@ function ecology(w,c){
   if(c.escape>0)c.escape--;
   const h=w.L/2;let gain=0,cost=0;
   for(let i=0;i<n;i++){const x=cs[i];cost+=COST[x.t]||.0008;
+    // 拡散の限界: 表面から2層より深い細胞は、近くに輸送細胞がないと酸素・栄養が届かず維持費がかさむ（Harvey 1928）
+    if(c.depth&&c.depth[i]>=2&&!(c.supplied&&c.supplied[i]))cost+=0.0003*(c.depth[i]-1);
     const surf=!c.nb||c.nb[i]<7;
-    if(x.t==='photo'&&surf)gain+=0.0042*w.light*(0.35+0.65*clamp((x.p[2]+h)/w.L,0,1));
+    if(x.t==='photo'&&surf)gain+=0.0042*w.light*(w.lightShare||1)*(0.35+0.65*clamp((x.p[2]+h)/w.L,0,1));
     if(x.t==='chemo'&&surf)gain+=0.0009;}
   if(c.escape>0)cost+=0.0008*n;
+  // 移動のコスト: 水の抵抗に逆らって動いた分の仕事（速さの2乗×大きさ）
+  const vel=c.lastC?sub(ctr,c.lastC):[0,0,0];c.lastC=ctr;c.vel=vel;
+  cost+=0.03*dot(vel,vel)*n;
+  // 舵取りの目標（5ステップごと）: 感覚細胞が感じる範囲の捕食者から逃げ、餌へ向かう。神経細胞がないと体の向きを変えられない
+  if(w.t%5===0){const sens=cs.filter(x=>x.t==='sensor').length,nerv=cs.filter(x=>x.t==='nerve').length;c.steer=null;
+    if(sens&&nerv){const range=8+sens*3,gain=0.06*Math.min(1,nerv/Math.max(1,n*0.06));let dir=null;
+      for(const p of w.preds){const d=sub(ctr,p.p),L_=len(d);if(L_<range+p.r){dir=norm(d);break;}}
+      if(!dir&&cs.some(x=>x.t==='digest')){let bd=range*range,bf=null;for(const f of w.food){const d=sub(f.p,ctr),d2=dot(d,d);if(d2<bd){bd=d2;bf=d;}}
+        if(cs.filter(x=>x.t==='photo').length<n*0.3)for(const o of w.clumps){if(o===c||!o.ctr)continue;const d=sub(o.ctr,ctr),d2=dot(d,d);if(d2<bd&&o.cells.some(y=>y.t==='photo')){bd=d2;bf=d;}}
+        if(bf)dir=norm(bf);}
+      if(dir){c.steer={dir,gain};first(w,'steer','🧠 感覚細胞と神経細胞をもつ塊が、体の向きを変えて餌へ向かう・捕食者から逃げるようになった');}}}
+  // 成長と再生: 蓄えを使って、設計図にある細胞を 1 つずつ作る（芽から育つ・かじられた所を作り直す）
+  if(w.t%4===(c.id%4)&&cs.length<c.tpl.length&&c.e>0.3+n*0.015){if(grow(w,c)){c.e-=0.1;relink(c);}}
+  // 植物を食べる（草食）: 消化細胞が、ほかの塊の光合成細胞に触れるとかじり取る。かじられた植物は死なずに再生する
+  c.ctr=ctr;c.R=radiusOf(c,ctr);
+  if(c.graze>0)c.graze--;
+  const photoN=cs.filter(x=>x.t==='photo').length;
+  if(!c.graze&&w.t%3===0&&photoN<n*0.3&&cs.some(x=>x.t==='digest')){
+    for(const o of w.clumps){if(o===c||!o.alive||!o.ctr||len(sub(o.ctr,ctr))>c.R+o.R+1)continue;let done=false;
+      for(const x of cs){if(x.t!=='digest')continue;
+        for(let j=0;j<o.cells.length;j++){const y=o.cells[j];if(y.t!=='photo'||len(sub(y.p,x.p))>x.r+y.r+0.8)continue;
+          o.cells.splice(j,1);gain+=0.45;c.graze=12;w.stats.grazed++;done=true;
+          if(!o.cells.length)o.alive=false;else{keepLargest(o);relink(o);}
+          first(w,'graze','🐛 草食: 消化細胞をもつ塊が、植物（光合成する塊）をかじって食べた');break;}
+        if(done)break;}
+      if(done)break;}}
   // 餌を食べる: 消化細胞（未分化の細胞も少しだけ）が近くの餌を取り込む。鞭毛がつくる水流で取り込める範囲が広がる（ろ過食: Short et al. 2006）
   const nf=cs.filter(x=>x.t==='flagella').length,reach=1.4+Math.min(2,nf*0.25);
   for(let k=w.food.length-1;k>=0;k--){const f=w.food[k];
@@ -192,26 +288,37 @@ function ecology(w,c){
   const kinds=new Set(cs.map(x=>x.t)).size;gain*=1+0.12*Math.max(0,kinds-2);
   c.e+=gain-cost;
   if(c.e<0){c.alive=false;w.stats.starved++;return;}
-  const life=2600+n*25;
+  const life=1300+n*20;
   if(c.age>life){c.alive=false;w.stats.old++;}
 }
 
-// 捕食者: 口に入る大きさ（半径）の塊を追いかけ、触れた表面の細胞をかじる
+// 捕食者: 口に入る大きさ（半径）の塊を、気づける範囲（感覚の届く距離）の中でだけ追いかけ、触れた表面の細胞をかじる
+//   ・動くとエネルギーを使う（速さ²×体の大きさ³）。食べられなければ飢えて死に、たくさん食べると殖える（ロトカ＝ヴォルテラ型の個体数の増減）
+//   ・かじったあとは消化の時間（処理時間: Holling 1959 の II 型の機能の反応）→ 1 匹が食べられる量には上限がある
+//   ・子の口の大きさは少し変わる（大きな獲物を食べられる捕食者が現れうる）
 function predators(w){
-  const h=w.L/2,floor=w.env==='floor';
+  const h=w.L/2,floor=w.env==='floor',born=[];
   for(const p of w.preds){
-    if(p.cool>0){p.cool--;}
+    p.age++;const sz=Math.pow(p.r/4.5,3);
+    if(p.cool>0)p.cool--;
+    const sense=20+p.r*2;
     if(w.t%10===0||!p.target||!p.target.alive){
-      let best=null,bd=1e9;
-      for(const c of w.clumps){const ctr=centroid(c.cells),R=radiusOf(c,ctr);if(R>p.r*1.15)continue;   // 大きすぎる塊は口に入らない（Boraas et al. 1998）
-        const d=len(sub(ctr,p.p));if(d<bd){bd=d;best=c;}}
-      p.target=best;}
-    let dir=p.dir;
-    if(p.target&&p.cool<=0){dir=norm(sub(centroid(p.target.cells),p.p));}
+      let best=null,bd=sense*sense;
+      for(const c of w.clumps){const ctr=centroid(c.cells),d=sub(ctr,p.p),d2=dot(d,d);if(d2>bd+400)continue;
+        const R_=radiusOf(c,ctr);if(R_>p.r*1.15)continue;   // 大きすぎる塊は口に入らない（Boraas et al. 1998）
+        if(d2<bd){bd=d2;best=c;}}
+      if(best!==p.target)p.chase=0;p.target=best;}
+    let dir=p.dir,speed=0.18;
+    if(p.target&&p.cool<=0){dir=norm(sub(centroid(p.target.cells),p.p));speed=0.55*Math.pow(4.5/p.r,0.3);p.chase++;
+      if(p.chase>260){p.target=null;p.cool=40;p.chase=0;}}   // 追いつけない獲物はあきらめる
     else if(w.rand()<0.03)p.dir=randDir(w.rand),dir=p.dir;
     if(floor)dir=norm([dir[0],dir[1],0]);
-    p.p=add(p.p,mul(dir,p.cool>0?0.25:0.55));
+    p.p=add(p.p,mul(dir,p.cool>0?speed*0.4:speed));
     for(let k=0;k<3;k++){const lo=k===2&&floor?p.r*0.6:-h+p.r,hi=h-p.r;if(p.p[k]<lo)p.p[k]=lo;if(p.p[k]>hi)p.p[k]=hi;}
+    p.e-=0.0012*sz+0.02*speed*speed*sz;
+    if(p.e<0){p.dead=true;w.stats.predStarved++;first(w,'predstarve','🥀 獲物を捕まえられなかった捕食者が飢えて死んだ（追いかけるのにもエネルギーがいる）');continue;}
+    if(p.e>6*sz&&w.preds.length+born.length<w.predMax){p.e/=2;const r=clamp(p.r*Math.exp((w.rand()-.5)*0.25),3,14);
+      born.push(Object.assign(newPred(w,r,p.p),{e:p.e}));w.stats.predBorn++;}
     if(p.cool>0||!p.target)continue;
     const c=p.target,cs=c.cells;
     // 感覚細胞: 近づく捕食者に早く気づいて逃げる（推進が一時的に強まる）
@@ -220,12 +327,18 @@ function predators(w){
     let hit=-1,hd=1e9;cs.forEach((x,i)=>{const d=len(sub(x.p,p.p));if(d<p.r+x.r&&d<hd){hd=d;hit=i;}});
     if(hit<0)continue;
     const x=cs[hit];
-    if(x.t==='toxin'&&w.rand()<0.5){p.cool=60;p.dir=mul(norm(sub(p.p,x.p)),1);first(w,'toxin','☠ 毒の細胞をかじった捕食者が逃げ出した');continue;}
+    if(x.t==='toxin'&&w.rand()<0.5){p.cool=60;p.target=null;first(w,'toxin','☠ 毒の細胞をかじった捕食者が逃げ出した');continue;}
     if(x.t==='armor'&&w.rand()<0.85){p.cool=20;continue;}
-    cs.splice(hit,1);w.stats.bites++;p.cool=8;
-    if(!cs.length){c.alive=false;w.stats.eaten++;continue;}
+    cs.splice(hit,1);w.stats.bites++;p.cool=30;p.e+=x.t==='photo'?0.35:0.5;p.chase=0;
+    if(!cs.length){c.alive=false;w.stats.eaten++;p.target=null;continue;}
+    if(x.t==='photo')w.stats.grazed++;
     keepLargest(c);relink(c);
+    // 一口かじったら離れる（植物は一部を食べられるだけで生き残る）
+    if(w.rand()<0.6)p.target=null;
   }
+  w.preds=w.preds.filter(p=>!p.dead).concat(born);
+  // 捕食者がいなくなったら、しばらくして外から入ってくる
+  if(!w.preds.length&&w.predMax>0){if(++w.noPred>1500){w.noPred=0;w.preds.push(newPred(w,4.5));log(w,'predimmig','🦠 捕食者が外から入ってきた');}}else w.noPred=0;
 }
 function radiusOf(c,ctr){ctr=ctr||centroid(c.cells);let R=0;c.cells.forEach(x=>{R=Math.max(R,len(sub(x.p,ctr))+x.r);});return R;}
 // かじられてちぎれたら、いちばん大きなかけらだけが生き残る
@@ -244,14 +357,19 @@ function reproduce(w){
   const born=[];
   for(const c of w.clumps){
     if(!c.alive)continue;const n=c.cells.length;
-    const need=1+n*0.1;
-    if(c.e<need*1.5||c.age<120)continue;
-    if(w.clumps.length+born.length>=w.popMax){
-      // 満員: いちばん蓄えの少ない塊と入れ替わる（資源をめぐる競争）
-      let worst=null;for(const o of w.clumps)if(o!==c&&o.alive&&(!worst||o.e/o.cells.length<worst.e/worst.cells.length))worst=o;
-      if(!worst||worst.e/worst.cells.length>c.e/n*0.5)continue;worst.alive=false;}
+    // おとなになってから（設計図の 85% 以上まで育ってから）、小さな芽（設計図の 2 割の細胞）を出す
+    if(n<c.tpl.length*0.85||c.age<120)continue;
+    const m=Math.max(3,Math.ceil(c.tpl.length*0.2)),need=0.8+m*0.15;
+    if(c.e<need+0.6+n*0.03)continue;
+    // すみかの上限は植物と動物で別（植物は光、動物は餌で養える数が決まる）。植物のほうがずっと多い
+    const isPlant=x=>x.cells.filter(y=>y.t==='photo').length>=x.cells.length*0.3,pl=isPlant(c);
+    const same=w.clumps.filter(o=>o.alive&&isPlant(o)===pl).length+born.filter(o=>isPlant(o)===pl).length;
+    if(same>=(pl?w.popMax*0.7:w.popMax*0.35)||w.clumps.length+born.length>=w.popMax*1.05){
+      // 満員（すみかがない）: 飢えかけている塊がいるときだけ、その場所に入れ替わる。育ち盛りの子は蓄えが少なくても飢えていなければ残る
+      let worst=null;for(const o of w.clumps)if(o!==c&&o.alive&&isPlant(o)===pl&&o.e<0.25&&(!worst||o.e<worst.e))worst=o;
+      if(!worst)continue;worst.alive=false;w.stats.starved++;}
     const kid=mutateClump(w,c);
-    c.e-=need;kid.e=need*0.8;c.kids++;w.stats.born++;
+    c.e-=need;kid.e=need*0.7;c.kids++;w.stats.born++;
     const ctr=centroid(c.cells),off=add(ctr,mul(randDir(w.rand),radiusOf(c,ctr)+radiusOf(kid)+1));
     const kc=centroid(kid.cells);kid.cells.forEach(x=>{x.p=add(sub(x.p,kc),off);x.v=[0,0,0];});
     born.push(kid);
@@ -261,9 +379,10 @@ function reproduce(w){
 }
 function mutateClump(w,c){
   // 親の形をコピー（体の向きはそのまま）
-  const cells=c.cells.map(x=>({p:x.p.slice(),v:[0,0,0],t:x.t,r:x.r}));
+  const src=c.tpl||c.cells.map(x=>({p:x.p,t:x.t,r:x.r}));
+  const cells=src.map(x=>({p:x.p.slice(),v:[0,0,0],t:x.t,r:x.r}));
   const cl={cells};
-  const nm=1+(w.rand()<0.4?1:0)+(w.rand()<0.15?1:0);
+  const nm=1+(w.rand()<0.5?1:0)+(w.rand()<0.25?1:0)+(w.rand()<0.1?1:0);
   const notes=[];
   for(let k=0;k<nm;k++){
     const r=w.rand();
@@ -276,7 +395,11 @@ function mutateClump(w,c){
     else if(r<0.86){if(mirrorModule(w,cl))notes.push('mirror');}
     else{if(repeatModule(w,cl))notes.push('repeat');}
   }
-  const kid=newClump(w,cl.cells,c);kid.freq=clamp(c.freq+(w.rand()-.5)*0.04,0.08,0.4);kid.ph=c.ph+(w.rand()-.5)*0.6;
+  // 変異した設計図から、中心に近い細胞のつながった小さな芽を切り出して子にする
+  const ctr=centroid(cl.cells),T=cl.cells.map(x=>({p:sub(x.p,ctr),t:x.t,r:x.r}));
+  const tmp={tpl:T};setTemplate(tmp);const m=Math.min(T.length,Math.max(3,Math.ceil(T.length*0.2)));
+  const seed=tmp.order.slice(0,m).map(k=>({p:T[k].p.slice(),v:[0,0,0],t:T[k].t,r:T[k].r,k}));
+  const kid=newClump(w,seed,c,T);kid.freq=clamp(c.freq+(w.rand()-.5)*0.04,0.08,0.4);kid.ph=c.ph+(w.rand()-.5)*0.6;
   kid.notes=notes;
   if(notes.includes('mirror'))first(w,'mirror','🪞 部品の鏡像複製: 体の片側の細胞のまとまりが反対側にも作られた（左右対称の芽生え）');
   if(notes.includes('repeat'))first(w,'repeat','🔁 部品の繰り返し: 細胞のまとまりが体の軸に沿って繰り返された（体節の芽生え）');
@@ -318,12 +441,13 @@ function repeatModule(w,cl){
 }
 
 // 生き残った個体の記録（子をたくさん残した・長く生きた塊）
-function fitness(c){return c.kids*2+c.age/400+c.dist/60+c.cells.length*0.2;}
+function fitness(c){const kinds=new Set(c.cells.map(x=>x.t)).size;return c.kids*2+c.age/400+c.dist/60+c.cells.length*0.2+kinds*0.5;}
 function hallOfFame(w){
   for(const c of w.clumps){if(!c.alive||c.cells.length<4||(c.kids<2&&c.age<900))continue;
     const f=fitness(c);const ex=w.hall.find(h=>h.id===c.id);
+    // 記録する形は「設計図」（かじられて欠けた今の体ではなく、生まれたときの完全な形）
     const snap={id:c.id,lin:c.lin,gen:c.gen,kids:c.kids,age:c.age,dist:+c.dist.toFixed(1),eaten:c.eaten,fit:+f.toFixed(2),t:w.t,
-      cells:c.cells.map(x=>({p:x.p.slice(),t:x.t,r:x.r}))};
+      cells:(c.tpl||c.cells).map(x=>({p:x.p.slice(),t:x.t,r:x.r}))};
     if(ex)Object.assign(ex,snap);else{w.hall.push(snap);if(w.hall.length===1)first(w,'survivor','🏅 生き残った塊が記録された（子を残し、長く生きた形）');}}
   // 同じ系統は最も成功した 2 体まで、全体で 24 体まで
   w.hall.sort((a,b)=>b.fit-a.fit);
