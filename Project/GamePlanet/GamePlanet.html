@@ -48,10 +48,9 @@ canvas{display:block;position:fixed;top:0;left:0;touch-action:none}
 .bar-info span{color:#ffb06a}
 
 /* NS overlay */
-#ns{position:fixed;inset:0;z-index:50;background:rgba(0,10,5,.96);display:none;flex-direction:column;align-items:center;justify-content:flex-start;padding:16px 12px;overflow-y:auto;gap:10px}
-#ns.show{display:flex}
-#ns h2{font-size:18px;letter-spacing:.2em;color:#aaffcc;text-shadow:0 0 16px rgba(100,255,150,.7);flex-shrink:0}
-.ns-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;flex-shrink:0;padding-bottom:8px}
+#ns-toast{position:fixed;left:30px;bottom:150px;z-index:30;max-width:250px;padding:7px 10px;background:rgba(0,20,10,.92);border:1px solid rgba(100,255,150,.45);color:#aaffcc;font-family:'Courier New',monospace;font-size:10px;line-height:1.5;cursor:pointer;display:none;touch-action:manipulation}
+#ns-toast.show{display:block}
+#ns-toast small{color:#6a9;font-size:8px}
 .nsb{padding:10px 18px;background:rgba(0,20,10,.9);border:1px solid rgba(100,255,150,.4);color:#aaffcc;font-family:'Courier New',monospace;font-size:11px;cursor:pointer;touch-action:manipulation}
 
 /* Favorites */
@@ -60,6 +59,15 @@ canvas{display:block;position:fixed;top:0;left:0;touch-action:none}
 #fav.open{transform:translateX(0)}
 #fav-hd{padding:10px 12px;background:rgba(20,10,0,.8);border-bottom:1px solid rgba(200,169,126,.2);display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#e8c49e;letter-spacing:.15em;text-transform:uppercase}
 #fav-list{flex:1;overflow-y:auto;padding:6px}
+#sc-set{padding:7px 8px;border-bottom:1px solid rgba(200,169,126,.15);font-size:9px;color:#998;display:flex;flex-direction:column;gap:4px}
+#sc-set .sc-r{display:flex;gap:3px;flex-wrap:wrap}
+#sc-set .fib.on{background:rgba(100,255,150,.25);border-color:#af8;color:#cfe}
+#sc-set select,#sc-set input[type=text]{background:rgba(20,10,0,.8);border:1px solid rgba(200,169,126,.3);color:#c8a97e;font-family:'Courier New',monospace;font-size:9px;padding:2px;min-width:0}
+.fi.sp{cursor:pointer}
+.fi.sp:hover{border-color:rgba(100,255,150,.6);background:rgba(0,30,15,.6)}
+.fi.new{border-color:rgba(100,255,150,.35)}
+.fi-sec{font-size:9px;color:#e8c49e;letter-spacing:.1em;margin:6px 2px 4px}
+.fi-det{margin-top:5px;font-size:9px;line-height:1.6;color:#9ccbb0}
 .fi{padding:8px;border:1px solid rgba(200,169,126,.2);margin-bottom:5px;background:rgba(20,10,0,.5);font-size:9px;line-height:1.8}
 .fi-nm{color:#e8c49e;font-size:10px;margin-bottom:3px}
 .fi-st{color:#888;font-size:8px}
@@ -107,6 +115,7 @@ canvas{display:block;position:fixed;top:0;left:0;touch-action:none}
     <button class="btn" id="b-dp">🕹移動</button>
     <button class="btn" id="b-log">📋ログ</button>
     <button class="btn g" id="b-evo">🧬進化</button>
+    <button class="btn g" id="b-tl">📜年表</button>
   </div>
 </div>
 
@@ -176,6 +185,14 @@ window.Genome = {
   </div>
   <div id="evo-body" style="flex:1;overflow-y:auto;padding:12px 14px;max-width:880px;width:100%;margin:0 auto;font-family:'Courier New',monospace"></div>
 </div>
+<!-- 年表パネル: この星で起きた出来事と、地球での参考年 -->
+<div id="tl-panel" style="position:fixed;inset:0;z-index:57;background:rgba(0,6,12,.97);display:none;flex-direction:column;overflow:hidden">
+  <div style="display:flex;align-items:center;gap:10px;padding:12px 14px;background:rgba(0,0,0,.5);border-bottom:1px solid rgba(120,220,150,.18);flex-shrink:0">
+    <span style="font-size:13px;letter-spacing:.2em;color:#9fe0a8;flex:1">📜 この星の年表</span>
+    <button id="tl-close" style="padding:6px 14px;background:rgba(20,10,0,.9);border:1px solid rgba(200,169,126,.5);color:#e8c49e;font-family:'Courier New',monospace;font-size:11px;cursor:pointer">← 戻る</button>
+  </div>
+  <div id="tl-body" style="flex:1;overflow-y:auto;padding:12px 14px;max-width:880px;width:100%;margin:0 auto;font-family:'Courier New',monospace"></div>
+</div>
 <div id="detail-view" style="position:fixed;inset:0;z-index:53;background:rgba(0,5,15,.97);display:none;flex-direction:column;align-items:stretch;overflow:hidden">
 
   <!-- ヘッダー: 戻るボタン + タイトル + サブアクション -->
@@ -225,6 +242,7 @@ window.Genome = {
   <p style="font-size:11px;color:#8899aa;letter-spacing:.1em;line-height:2">46億年前。生命のない星から始まる。<br>星を選び、拠点を設置し、生命を芽吹かせよ。</p>
   <div id="pl-list" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:620px"></div>
   <div id="pl-custom" style="display:none;grid-template-columns:auto 150px 52px;gap:4px 10px;align-items:center;font-size:10px;color:#8899aa;text-align:left"></div>
+  <div style="display:grid;grid-template-columns:auto 150px 52px;gap:4px 10px;align-items:center;font-size:10px;color:#8899aa;text-align:left"><span>隕石の頻度</span><input type="range" id="pl-impact" min="0" max="3" step="0.1" value="1"><span id="pl-impact-v">×1.0</span></div>
   <div id="pl-info" style="font-size:10px;color:#8899aa;letter-spacing:.05em;line-height:1.8;min-height:36px"></div>
   <button class="nsb" id="start-go" style="padding:16px 40px;font-size:14px;letter-spacing:.2em;border-color:rgba(200,169,126,.6);color:#e8c49e">▶ はじめる</button>
   <p style="font-size:8px;color:#445;letter-spacing:.08em">惑星を長押し(右クリック)で拠点を設置 / ⚡生命 で生命を撒く</p>
@@ -249,45 +267,8 @@ window.Genome = {
 <div id="col-mode">🏴 設置場所をタップ<br><small>もう一度ボタンを押すとキャンセル</small></div>
 
 <!-- New species status screen -->
-<div id="ns">
-  <h2>🧬 新種発見</h2>
-  <p id="ns-desc" style="font-size:11px;color:#aaffcc;text-align:center;flex-shrink:0">—</p>
-
-  <!-- 3Dモデル（固定サイズ） -->
-  <div style="width:140px;height:140px;background:rgba(0,8,18,.85);border:1px solid rgba(100,255,150,.3);border-radius:6px;overflow:hidden;flex-shrink:0;position:relative">
-    <canvas id="ns-canvas" style="position:absolute;top:0;left:0;width:100%;height:100%"></canvas>
-  </div>
-  <div id="ns-plan" style="font-size:10px;color:#66bbcc;text-align:center;flex-shrink:0">—</div>
-
-  <!-- ステータス（固定高さ、スクロール可） -->
-  <div id="ns-status" style="width:90%;max-width:360px;height:130px;overflow-y:auto;text-align:left;background:rgba(0,20,10,.5);padding:7px 10px;border:1px solid rgba(100,255,150,.2);line-height:1.6;font-size:9px;color:#9ccbb0;flex-shrink:0;border-radius:3px"></div>
-
-  <!-- ボタン（必ず表示） -->
-  <div class="ns-btns">
-    <button class="nsb" id="ns-fav">★ お気に入り</button>
-    <button class="nsb" id="ns-scatter-btn">🌱 バラマキ</button>
-    <button class="nsb" id="ns-col">🏴 拠点化(730CP)</button>
-    <button class="nsb" id="ns-skip" style="border-color:rgba(200,169,126,.35);color:#aa9977">スキップ</button>
-  </div>
-</div>
-
-<!-- Scatter (bulk copy) overlay -->
-<div id="scatter" style="position:fixed;inset:0;z-index:55;background:rgba(0,12,6,.95);display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:20px">
-  <h2 style="font-size:16px;letter-spacing:.15em;color:#aaffcc">🌱 遺伝子バラマキ / コピー</h2>
-  <div id="scatter-info" style="font-size:9px;color:#8ac;max-width:340px">—</div>
-  <div style="font-size:9px;color:#889;margin-top:4px">増加量（個体数）</div>
-  <div id="scatter-amts" style="display:flex;gap:5px;flex-wrap:wrap;justify-content:center;max-width:360px"></div>
-  <div style="font-size:9px;color:#889;margin-top:4px">バラまく対象</div>
-  <div style="display:flex;gap:6px">
-    <button class="nsb" id="scatter-tcol">🏴 拠点</button>
-    <button class="nsb" id="scatter-tworld">🌍 世界全体</button>
-  </div>
-  <div id="scatter-cost" style="font-size:12px;color:#ffcc66;margin-top:6px">コスト: —</div>
-  <div style="display:flex;gap:10px;margin-top:4px">
-    <button class="nsb" id="scatter-go">実行</button>
-    <button class="nsb" id="scatter-back">戻る</button>
-  </div>
-</div>
+<!-- 新しい生命の小さな通知（クリックでサイドバーを開く） -->
+<div id="ns-toast"></div>
 
 <!-- Log panel -->
 <div id="log-panel" style="position:fixed;right:0;top:0;bottom:0;width:230px;background:rgba(4,2,0,.96);border-left:1px solid rgba(200,169,126,.2);z-index:41;transform:translateX(100%);transition:transform .25s;display:flex;flex-direction:column">
@@ -300,9 +281,23 @@ window.Genome = {
 </div>
 
 <!-- Favorites -->
-<button id="fav-tog">お気に入り★</button>
+<button id="fav-tog">種・お気に入り★</button>
 <div id="fav">
-  <div id="fav-hd">★ お気に入り<button class="fib" id="fav-x">✕</button></div>
+  <div id="fav-hd">🌱 種・お気に入り<button class="fib" id="fav-x">✕</button></div>
+  <div id="sc-set">
+    <div>ばら撒く先</div>
+    <div class="sc-r" id="sc-tgt"><button class="fib" data-w="0">🏴 拠点</button><button class="fib" data-w="1">🌍 全世界</button></div>
+    <div>量（個体数）</div>
+    <div class="sc-r" id="sc-amt"></div>
+    <div>しぼり込み</div>
+    <div class="sc-r">
+      <select id="sc-f-tc"><option value="">食性すべて</option><option value="plant">🌿植物</option><option value="herbivore">🦌草食</option><option value="carnivore">🦁肉食</option><option value="omnivore">◎雑食</option><option value="detritivore">🍂腐食</option></select>
+      <select id="sc-f-hab"><option value="">水・陸</option><option value="water">水</option><option value="land">陸</option></select>
+    </div>
+    <input type="text" id="sc-f-q" placeholder="名前でさがす">
+    <label style="cursor:pointer"><input type="checkbox" id="sc-f-notify"> 通知もこの条件に合う種だけ</label>
+    <div style="color:#665;font-size:8px">種をクリックするとばら撒きます</div>
+  </div>
   <div id="fav-list"></div>
   <div id="fav-ft">
     <button class="fib g" id="fav-exp">📤 エクスポート</button>
@@ -1253,7 +1248,12 @@ const {rng,n2d,fbm,wrapD,seamless}=TerrainGen;
 const cv = document.getElementById('cv');
 const ctx = cv.getContext('2d');
 let W = 0, H = 0;
-function resize() { W = cv.width = innerWidth; H = cv.height = innerHeight; }
+function resize() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  const c2 = cv.getContext('2d'); if (c2) c2.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
 resize();
 window.addEventListener('resize', resize);
 
@@ -1554,6 +1554,7 @@ function spawnOrg(u,v,pA,pB,ov){
   // 多細胞系統の継承: 世代ごとに細胞数が増えうるが O2拡散限界/循環系で上限が決まる（MultiScale）
   const mcP=pA&&pA.mc?pA:(pB&&pB.mc?pB:null);
   if(mcP&&typeof MultiScale!=='undefined'){o.mc=MultiScale.inherit(mcP.mc,g);o.multicell=o.mc.cells;}
+  if(pA&&pA.prot>0)o.prot=pA.prot;   // ばら撒きの保護は子にも残り時間ごと引き継ぐ
   genMax=Math.max(genMax,o.gen);organisms.push(o);return o;
 }
 
@@ -1604,7 +1605,7 @@ function simOrgs(dt){
     // 置き換えるのは同じ界（動物どうし・植物どうし）の下位段階だけ。微生物は上限の2割は必ず残す
     const pl=trophic(o.g)==='plant';
     for(let k=0;k<12;k++){const q=organisms[Math.floor(Math.random()*organisms.length)];
-      if(!q||!q.alive||q===o||(q.grade||0)>=o.grade||q.stage==='egg'||(trophic(q.g)==='plant')!==pl)continue;
+      if(!q||!q.alive||q===o||(q.grade||0)>=o.grade||q.stage==='egg'||q.prot>0||(trophic(q.g)==='plant')!==pl)continue;   // ばら撒いた直後の系統（prot）はしばらく置き換えない
       if(q.grade<=2&&lowN<=MAXO*.2)continue;
       q.alive=false;q._cause='より複雑な生物に置き換わる';pend++;if(q.grade<=2){lowN--;if(pl)lowP--;}return true;}
     return false;};
@@ -1628,7 +1629,7 @@ function simOrgs(dt){
     const tr=traits(o.g);
     // 年齢は生物の時間（実時間）で進む。暦の速さに比例させると、早送りでは生まれてすぐ寿命が来て系統が続かない。
     // 画面の個体は系統の代表で、一生は実時間で数十秒〜2分（life 1〜6 × AGE_UNIT 秒）
-    o.age+=dt/AGE_UNIT;
+    o.age+=dt/AGE_UNIT;if(o.prot>0)o.prot-=dt;
     if(o.age>tr.life*Life.lifeFactor(o.g)){o._cause='寿命';rem.push(oi);return;}   // 多産ほど短命（繁殖のコスト）
     const ti=Math.floor(o.u*N)%N,tj=Math.floor(o.v*N)%N,idx=tj*N+ti;
     const nu=NM[idx],w=WM[idx],vo=VM[idx],or2=OM[idx],mb=MB[idx],fg=FG[idx],vr=VR[idx];
@@ -1870,7 +1871,7 @@ function updateChemistry(dt,effSpd){
   // CH4は酸素で酸化され減少。CO2は火山の放出と岩石の風化の収支で決まる（Climate.js）
   // CH4 は酸素が大気の0.5%ほどになると急に壊れる（以前の式は酸素25%でも0.36までしか下がらず、大酸化後も温室効果が残った）
   globalCH4=Math.max(0.02,0.55*Math.exp(-O2/.002));
-  Climate.step(effSpd*dt,simY,{landFrac,landBio,ch4:globalCH4});
+  Climate.step(effSpd*dt,simY,{landFrac,landBio,ch4:globalCH4,pulse:Geo.takePulse()});
   globalCO2=Climate.co2Game();
   // 海のリンと深層の酸素（Ocean.js）
   Ocean.step(dY,{weatherLand:Climate.S.weatherLand,prod:prodSea/PROD_REF,o2:O2,T:Climate.S.T,D:Climate.S.D,oxic,frozen:Climate.S.snowball});
@@ -1878,10 +1879,7 @@ function updateChemistry(dt,effSpd){
     if(!Climate.S.snowball)   // 全球凍結の前後は深層の酸素が行き来するので、知らせるのは凍結していないときだけ
     flash(climFlags.anox?'🌑 海洋無酸素事変\n深い海から酸素が消えた':'🌊 深い海に酸素が届いた\n深海まで動物が住めるようになった');
     logEvent('CLIMATE',{event:climFlags.anox?'海洋無酸素':'深海の酸素化',simY:Math.round(simY),O2:+(O2*100).toFixed(1),T:Math.round(Climate.S.T)});}
-  // 気候の節目を知らせる
-  if(!climFlags.ocean&&oceanFrac>.05){climFlags.ocean=true;flash('🌊 海の誕生\n地表が冷え、雨が降り続いて海ができた');logEvent('CLIMATE',{event:'海の誕生',simY:Math.round(simY),T:Math.round(Climate.S.T)});}
-  else if(climFlags.ocean&&oceanFrac<.005&&OCEAN_VOL>0){climFlags.ocean=false;flash('♨ 海の蒸発\n暑すぎて海が干上がった');logEvent('CLIMATE',{event:'海の蒸発',simY:Math.round(simY),T:Math.round(Climate.S.T)});}
-  if(Climate.S.snowball!==climFlags.snow){climFlags.snow=Climate.S.snowball;flash(climFlags.snow?'❄ 全球凍結\n氷が赤道まで達した':'☀ 全球凍結の終わり\n火山のCO2がたまり、氷が解けた');logEvent('CLIMATE',{event:climFlags.snow?'全球凍結':'解氷',simY:Math.round(simY),CO2:Climate.co2Label()});}
+  // 海の誕生・蒸発、全球凍結の知らせは Milestones（年表）が出す
 }
 const climFlags={ocean:false,snow:false,anox:true};
 
@@ -1966,52 +1964,144 @@ const Disturb=(function(){
   return{step,trigger,active,events,reset(){events.length=0;timer=15;}};
 })();
 
+// ================================================================
+// Geo — 地質の時間で起きる大きな出来事: 隕石の衝突と巨大噴火（巨大火成岩区）
+//   隕石: 直径 10km 以上だけを抽選する。頻度 f(D)=1e-8·(D/10)^-2.2 回/年（10km 級が約1億年に1回）。
+//         星ができて間もないころは約30倍多い（後期重爆撃。1.5億年で減る）。100km 級が落ちるのはその時期だけ。
+//         落ちた場所はクレーターになり（約2億年で侵食されて消える）、近くの生物は全滅する。
+//         塵と煤で数年〜数十年の「衝突の冬」になり、全球で生物が減る。岩石から出た CO2 でその後は暖まる。
+//   巨大噴火: 約5000万年に1回（火山活動に比例）。規模は対数正規で、数十万〜100万年かけて CO2 を出し続ける。
+//         規模の大きいもの（上位2割）は、温暖化と海の酸欠で全球の生物が減る（ペルム紀末のシベリア・トラップなど）。
+//   どちらも惑星表示の速さでは1フレームより短い出来事なので、冬や酸欠の経過は追わず、個体ごとに生き残りを1回抽選する。
+//   大きい体・内温性の動物・光に頼る植物（種子は別）が死にやすく、単細胞・腐食者・隠れる動物・噴出孔の化学合成は残りやすい
+//   （K/Pg 境界での選択性: Sheehan & Hansen 1986; Robertson et al. 2004。LIP と絶滅: Wignall 2001; Courtillot & Renne 2003。
+//    衝突の頻度: Bland & Artemieva 2006; Neukum et al. 2001）。
+//   頻度は開始画面で 0〜3 倍に変えられる（PLANET.impactRate。既定は1倍）。
+// ================================================================
+const Geo=(function(){
+  const IMPACT=[{D:10,r:2,base:.85,co2:.3},{D:30,r:4,base:.35,co2:.6},{D:100,r:8,base:0,co2:1}];
+  let lip=null,pulse=0;
+  const stats={impacts:[0,0,0],lips:0,bigLips:0};
+  const gauss=()=>{let a=0;for(let i=0;i<6;i++)a+=Math.random();return(a-3)*1.4142;};
+  function poisson(l){if(l<=0)return 0;if(l>30)return Math.max(0,Math.round(l+Math.sqrt(l)*gauss()));
+    const L=Math.exp(-l);let k=0,p=1;do{k++;p*=Math.random();}while(p>L);return k-1;}
+  const tileOf=o=>{const i=Math.floor(((o.u%1)+1)%1*N)%N,j=Math.max(0,Math.min(N-1,Math.floor(o.v*N)));return j*N+i;};
+  // 生き残るか。cls: 0=10km 級, 1=30km 級, 2=100km 級, 'lip'=巨大噴火（base を渡す）
+  function survive(o,cls,base){const g=o.g,k=tileOf(o),vent=H2SM[k]>.3&&WM[k]>.5;
+    if(cls===2)return vent&&DEP[k]>.3;                                 // 100km 級: 海が煮える。深海の噴出孔だけ
+    let p=cls==='lip'?base:IMPACT[cls].base;const tc=trophic(g);
+    if((o.grade||0)<3)p=1-(1-p)*.3;                                    // 単細胞・群体は数が多く休眠もでき、ほとんど残る
+    else{
+      p*=1-.6*Math.min(1,g[16]);                                       // 大きい体は食べ物が足りなくなる
+      p*=1-.3*Life.endothermy(g);                                      // 内温性は燃費が悪い
+      if(tc==='plant')p*=o.stage==='egg'?1.2:.6;                       // 光が止まる。種子は残る
+      else if(tc!=='carnivore'&&tc!=='herbivore')p*=1.4;               // 腐食者・雑食は死骸で食いつなぐ
+      if(o.strat==='hide')p*=1.3;
+      if(cls==='lip'&&tc!=='plant'&&WM[k]>.5&&DEP[k]>.45)p*=.6;        // 巨大噴火は深い海から酸素を奪う
+    }
+    if(vent&&g[14]>.5)p=Math.max(p,.9);                                // 噴出孔の化学合成は光にも気温にも頼らない
+    if((o.grade||0)<3)return Math.random()<Math.min(.97,p);
+    // 多細胞は、遺伝子の近い個体（同じ系統）が同じ運命になりやすい: その出来事ごとに決まる向き evW への遺伝子の射影で運をそろえる
+    // （絶滅は個体をまんべんなく減らすのではなく、系統ごと消す。Jablonski 2005）
+    let pr=0;const gl=Math.min(evW.length,g.length);for(let i=0;i<gl;i++)pr+=evW[i]*g[i];pr/=Math.sqrt(gl);
+    const luck=.7*(.5+.5*Math.sin(9*pr+evPh))+.3*Math.random();
+    return luck<Math.min(.97,p);}
+  let evW=[],evPh=0;
+  function globalKill(cls,base,cause){let killed=0,all=0;
+    evW=[];for(let i=0;i<40;i++)evW.push(gauss());evPh=Math.random()*6.283;
+    countLineages();Milestones.setCause(cause);
+    organisms.forEach(o=>{if(!o.alive)return;all++;if(!survive(o,cls,base)){o.alive=false;o._cause=cause;killed++;}});
+    countLineages();return{killed,all};}
+  // クレーター: 中央がくぼみ、縁が盛り上がる。溶岩台地: なだらかに盛り上がる
+  function stamp(u,v,r,crater){const ci=Math.floor(u*N),cj=Math.floor(v*N),D=TG.DEFORM;
+    for(let a=-r-1;a<=r+1;a++)for(let b=-r-1;b<=r+1;b++){const nj=cj+b;if(nj<0||nj>=N)continue;
+      const d=Math.hypot(a,b)/r,k=nj*N+((ci+a+N)%N);
+      D[k]+=crater?(d<.8?-.25*(1-d*d):d<1.3?.12*(1-Math.abs(d-1)/.3):0):(d<1?.1*(1-d*d):0);}}
+  function impact(c,u,v){const C=IMPACT[c],name='隕石の衝突（直径 '+C.D+'km 級）';stats.impacts[c]++;
+    stamp(u,v,C.r,true);
+    // 落下点の近くは全滅。微生物のマットも消える
+    let local=0;const rr=(C.r/N)*(C.r/N);
+    organisms.forEach(o=>{if(!o.alive)return;const du=((o.u-u+1.5)%1)-.5,dv=o.v-v;if(du*du+dv*dv<rr){o.alive=false;o._cause='隕石';local++;}});
+    const ci=Math.floor(u*N),cj=Math.floor(v*N);
+    for(let a=-C.r;a<=C.r;a++)for(let b=-C.r;b<=C.r;b++){const nj=cj+b;if(nj<0||nj>=N||a*a+b*b>C.r*C.r)continue;const k=nj*N+((ci+a+N)%N);MB[k]=0;FG[k]=0;}
+    if(c===2){for(let k=0;k<N*N;k++)if(!(H2SM[k]>.3&&WM[k]>.5)){MB[k]*=.05;FG[k]=0;}}
+    else if(c===1){for(let k=0;k<N*N;k++)if(WM[k]<.5)FG[k]*=.5;}
+    const r=globalKill(c,0,name);
+    pulse+=C.co2*Climate.S.pCO2;
+    logEvent('GEO',{event:name,killed:r.killed+local,of:r.all+local,simY:Math.round(simY)});
+    if(c>=1||r.all+local>0){flash('☄ '+name+'\n'+(r.all+local>0?(r.killed+local)+'体が死亡。':'')+'塵が空を覆い、衝突の冬が来る');
+      if(c>=1)Milestones.note('☄ '+name,C.D>=100?'地球では約45〜39億年前に数回':'地球では約6600万年前（チクシュルーブは 10km 級）ほか');}
+    terrainTextureDirty=true;}
+  function lipStep(dY){
+    if(!lip){if(Math.random()<1-Math.exp(-2e-8*Math.min(1.5,Climate.S.outgas)*dY)){
+        const size=Math.exp(.8*gauss());stats.lips++;
+        lip={u:Math.random(),v:Math.acos(1-2*Math.random())/Math.PI,size,years:3e5+Math.random()*7e5};
+        stamp(lip.u,lip.v,3+Math.round(Math.min(5,size)),false);
+        if(size>2){stats.bigLips++;const name='巨大噴火（洪水玄武岩）';
+          const r=globalKill('lip',1-Math.min(.85,.2+.13*size),name);
+          logEvent('GEO',{event:name,size:+size.toFixed(2),killed:r.killed,of:r.all,simY:Math.round(simY)});
+          flash('🌋 巨大噴火が始まった\n'+(r.all?r.killed+'体が死亡。':'')+'溶岩と CO2 が何十万年も出続ける');
+          if(Evo.world.first[3]||size>4)Milestones.note('🌋 '+name,'地球では約2.52億年前（シベリア・トラップ）ほか');terrainTextureDirty=true;}}
+      return;}
+    const d=Math.min(dY,lip.years);lip.years-=d;
+    pulse+=lip.size*1e-9*d;                                             // bar。規模5が100万年続くと CO2 +5000ppm ぶん
+    if(lip.years<=0)lip=null;}
+  function step(dY){
+    if(!(dY>0))return;
+    const age=4.6e9-simY,bomb=1+30*Math.exp(-age/1.5e8),rate=PLANET.impactRate==null?1:PLANET.impactRate;
+    for(let c=IMPACT.length-1;c>=0;c--){const hi=c+1<IMPACT.length?IMPACT[c+1].D:1e9;
+      const f=1e-8*(Math.pow(IMPACT[c].D/10,-2.2)-Math.pow(hi/10,-2.2))*bomb*rate;    // この階級だけの頻度（回/年）
+      if(c===2&&bomb<2)continue;                                                      // 100km 級は初期だけ
+      if(poisson(f*dY)>0)impact(c,Math.random(),Math.acos(1-2*Math.random())/Math.PI);  // 1回の刻みに同じ階級は1回まで。緯度は面積で一様
+    }
+    lipStep(dY);
+    if(dY>1e3){const D=TG.DEFORM,k=Math.exp(-dY/2e8);for(let i=0;i<D.length;i++)if(D[i])D[i]*=k;}   // 侵食
+  }
+  function takePulse(){const p=pulse;pulse=0;return p;}
+  function reset(){lip=null;pulse=0;stats.impacts=[0,0,0];stats.lips=stats.bigLips=0;}
+  return{step,takePulse,reset,stats,impact,survive,IMPACT,lip:()=>lip};
+})();
+
 function spreadCol(src,gp){if(!gp.length)return;colonies.forEach(tgt=>{if(tgt===src)return;const du=src.u-tgt.u,dv=src.v-tgt.v,dist=Math.sqrt(du*du+dv*dv);if(Math.random()>Math.max(0,1-dist*2.5))return;const sg=gp[Math.floor(Math.random()*gp.length)];const tgp=tgt.orgs.map(o=>Object.assign(Array.from(o.g),{_grade:o.grade}));const tg=tgp.length>0?tgp[Math.floor(Math.random()*tgp.length)]:sg;const ng=new Float32Array(GC);for(let i=0;i<GC;i++){let v=Math.random()<.5?sg[i]:tg[i];if(Math.random()<.06)v+=(Math.random()-.5)*.18;ng[i]=Math.max(0,Math.min(1,v));}ng._grade=Math.min(sg._grade!=null?sg._grade:0,tg._grade!=null?tg._grade:0);if(organisms.length<MAXO&&tgt.orgs.length<40){const o=spawnOrg(((tgt.u+(Math.random()-.5)*.04)+1)%1,Math.max(.01,Math.min(.99,tgt.v+(Math.random()-.5)*.04)),null,null,ng);if(o)tgt.orgs.push(o);}});}
 // gdist → Genome.distance へ委譲済み（後段ラッパー参照）
+// 新種は画面を止めずに一覧（サイドバー）へ入れ、小さな通知だけ出す
+let newSp=[],nsSeq=0,nsToastT=null;
 function checkNS(col,gp){
   if(!gp.length)return;
   const cg=gp[Math.floor(Math.random()*gp.length)];
   let mind=1;for(const k of knownSp){const dd=gdist(cg,k);if(dd<mind)mind=dd;if(dd<.22)return;}
   knownSp.push(cg);if(knownSp.length>60)knownSp.shift();
-  const gf=new Float32Array(cg), tc=trophic(gf);
+  const gf=new Float32Array(cg), tc=trophic(gf), grade=cg._grade!=null?cg._grade:0;
+  gf._grade=grade;
   logEvent('GENETICS',{event:'新種',trophic:tc,dist:+mind.toFixed(3),cell:cellTypeFromGene(gf)});
-  // すでにこの種で構成される拠点があるか（生きた過半数が同種）
-  const alreadyColony=colonies.some(c=>{const live=c.orgs.filter(o=>o.alive);if(live.length<3)return false;
-    const near=live.filter(o=>gdist(Array.from(o.g),cg)<0.22).length;return near>live.length*0.5;});
-  pendingNS={g:gf,col,tc,alreadyColony};
-  document.getElementById('ns-desc').textContent=(NAME_TN[tc]||tc)+' — '+col.name;
-  renderNSStatus(gf);
-  document.getElementById('ns-col').style.display=alreadyColony?'none':'';  // 未拠点時のみ拠点化を表示
-  document.getElementById('ns').classList.add('show');
-  setTimeout(()=>startNSAnim(gf), 50); // DOM表示後にサイズ確定させてから開始
+  const e={id:++nsSeq,g:gf,grade,tc,col,simY,seen:false,name:(NAME_TN[tc]||tc)+'・'+Evo.label(grade,gf)};
+  newSp.unshift(e);if(newSp.length>12)newSp.pop();
+  renderFavs();
+  if(!scFilter.notify||scMatch(e.g,e.grade,e.name))showNSToast(e);
 }
+function showNSToast(e){
+  const el=document.getElementById('ns-toast');
+  el.innerHTML='🧬 新しい生命: '+e.name+'<br><small>'+e.col.name+' — クリックで一覧を開く</small>';
+  el.classList.add('show');clearTimeout(nsToastT);nsToastT=setTimeout(()=>el.classList.remove('show'),9000);
+}
+function openFavPanel(){document.getElementById('fav').classList.add('open');document.getElementById('ns-toast').classList.remove('show');newSp.forEach(e=>e.seen=true);updFavTog();}
+function updFavTog(){const n=newSp.filter(e=>!e.seen).length;document.getElementById('fav-tog').textContent='種・お気に入り★'+(n?' 🧬'+n:'');}
 
 // ---- v16: 新種ステータス表示 / バラマキ（大量コピー） ----
 const NAME_TN={plant:'🌿植物',herbivore:'🦌草食',carnivore:'🦁肉食',omnivore:'◎雑食',detritivore:'🍂腐食'};
 const GENE_NAMES=['外皮','筋肉','装甲','接着','神経','神経維持','走化性','感覚','消化','幹細胞','触媒','毒','代謝','光合成','化学合成','APレート','体格','運動','耐熱','耐寒','水適応','生殖','攻撃','寿命'];
 // statusValue → LifeGfx.statusValue 委譲済み（後段ラッパーで定義）
-function renderNSStatus(g){
-  const sv=statusValue(g), tr=traits(g), tc=trophic(g);
+function nsStatusHTML(g,grade){
+  const sv=statusValue(g), tr=traits(g);
   const PLAN_NAMES={microbe:'微生物',worm:'蠕虫',arthropod:'節足動物',swimmer:'遊泳生物',predator:'捕食者',radialoid:'放射対称',plant:'植物型'};
-  const m=buildBody3D(g);
-  const planLabel=PLAN_NAMES[m.plan]||m.plan;
-  // ns-plan ラベルに体型を出す
-  const planEl=document.getElementById('ns-plan');
-  if(planEl)planEl.textContent=planLabel+(Physics.canFly(g)?' ✈飞行':'')+(m.plan==='plant'?'':' / '+cellTypeFromGene(g));
-  // ステータスパネル
-  const bar=(v,hi)=>{const n=Math.round(v*8);const col=v>0.65?'#5fa':v>0.35?'#fa5':'#567';return '<span style="color:'+col+'">'+'█'.repeat(n)+'</span><span style="color:#223">'+'░'.repeat(8-n)+'</span>';};
-  const row=(label,v,suffix='')=>'<div style="display:flex;justify-content:space-between;gap:4px"><span style="color:#778">'+label+'</span><span>'+bar(v)+' <span style="color:#aac;font-size:8px">'+(v*100).toFixed(0)+(suffix||'')+'</span></span></div>';
-  let html='<div style="color:#e8c49e;font-size:10px;margin-bottom:5px;font-weight:bold">'+(NAME_TN[tc]||tc)+'<span style="color:#ffcc66;font-size:8px;margin-left:8px">SV '+sv.toFixed(1)+'</span></div>';
-  html+=row('速度', tr.spd/2);
-  html+=row('装甲', tr.armor);
-  html+=row('攻撃', tr.aggro);
-  html+=row('神経', tr.neural);
-  html+=row('光合成', tr.photo);
-  html+=row('化学合成', tr.chem);
-  html+=row('体格', g[16]);
-  html+=row('寿命', g[23]);
-  html+='<div style="color:#445;font-size:8px;margin-top:4px;border-top:1px solid #1a2a1a;padding-top:3px">コピー単価: '+sv.toFixed(1)+' CP/体</div>';
-  document.getElementById('ns-status').innerHTML=html;
+  const m=buildBody3D(g,grade);
+  const bar=v=>{v=Math.max(0,Math.min(1,v));const n=Math.round(v*8);const col=v>0.65?'#5fa':v>0.35?'#fa5':'#567';return '<span style="color:'+col+'">'+'█'.repeat(n)+'</span><span style="color:#223">'+'░'.repeat(8-n)+'</span>';};
+  const row=(label,v)=>'<div style="display:flex;justify-content:space-between;gap:4px"><span style="color:#778">'+label+'</span><span>'+bar(v)+'</span></div>';
+  const th=thermo(g);
+  let html='<div style="color:#66bbcc">'+(PLAN_NAMES[m.plan]||m.plan)+(Physics.canFly(g)?' ✈飛行':'')+' / 好適温 '+th.tP.toFixed(0)+'℃</div>';
+  html+=row('速度',tr.spd/2)+row('装甲',tr.armor)+row('攻撃',tr.aggro)+row('神経',tr.neural)+row('光合成',tr.photo)+row('化学合成',tr.chem)+row('体格',g[16])+row('寿命',g[23]);
+  html+='<div style="color:#778">コピー単価 '+sv.toFixed(1)+' CP/体</div>';
+  return html;
 }
 // 遺伝子バラマキ（大量播種）：代表個体を配置＋微生物フィールドへ反映
 // ================================================================
@@ -2024,26 +2114,61 @@ function renderNSStatus(g){
 //   ・世界バラマキ: N×N 全格子を均等にカバー（格子ごとに確率で代表体）
 //   ・拠点バラマキ: 拠点中心±0.15 UV範囲に集中
 // ================================================================
-function scatterGenes(g, count, world) {
-  const col = pendingNS ? pendingNS.col : focusCol;
-  const alive = organisms.filter(o => o.alive).length;
-  const slots  = Math.max(0, MAXO - alive);
+// 種のすむ場所（水か陸か）。陸に上がれるのは多細胞の動物（段階4以上で水適応が低い）と陸上植物（段階7以上）
+function scHabitat(g,grade){if(grade==null)grade=Evo.world.max;return trophic(g)==='plant'?(grade>=7?'land':'water'):(grade>=4&&g[20]<.4?'land':'water');}
+// その格子がこの種にどれだけ合うか（0〜1）: 好適温からのずれ・氷・水陸・餌
+function scSuit(g,hab,idx){
+  const th=thermo(g),d=(TM[idx]-th.tP)/th.tW;
+  let sc=Math.exp(-d*d*.85)*(1-ICE[idx]);
+  if((hab==='water')!==(WM[idx]>.5))sc*=.05;
+  return sc*(.5+.5*Math.min(1,MB[idx]+FG[idx]+NM[idx]));
+}
+// ばら撒いた系統は SC_PROTECT 秒（実時間）のあいだ「より複雑な生物への置き換え」を受けない。根づく前に全部消えるのを防ぐ
+const SC_PROTECT=120;
+// 戻り値 {placed: 置いた代表個体の数, out: 入れ替わりで消えた個体の数, best: いちばん合う場所の適合度}
+function scatterGenes(g, count, world, col) {
+  const grade = g._grade != null ? g._grade : Evo.world.max;
+  const hab = scHabitat(g, grade);
+  if (!world && !col) return {placed:0, out:0, best:0};
+
+  // --- 置く場所を選ぶ（その種に合う格子だけ）---
+  // 代表個体の数: 1体→1, 100→15, 1万→29, 100万→43, 1000万→50
+  const repCount = Math.min(50, Math.max(1, Math.round(1 + 7 * Math.log10(count))));
+  const ci = col ? Math.floor(col.u * N) % N : 0, cj = col ? Math.floor(col.v * N) % N : 0, R = Math.max(2, Math.round(N * .07));
+  const sites = []; let best = 0;
+  for (let k = 0; k < repCount; k++) {
+    let bi = -1, bs = -1;
+    for (let t = 0; t < 40; t++) {
+      let idx;
+      if (world) idx = Math.floor(Math.random() * N * N);
+      else { const i = (ci + Math.round((Math.random() * 2 - 1) * R) + N) % N, j = Math.max(0, Math.min(N - 1, cj + Math.round((Math.random() * 2 - 1) * R))); idx = j * N + i; }
+      const sc = scSuit(g, hab, idx);
+      if (sc * (.7 + .3 * Math.random()) > bs) { bs = sc * (.7 + .3 * Math.random()); bi = idx; if (sc > best) best = sc; }
+    }
+    if (bi >= 0 && scSuit(g, hab, bi) >= .15) sites.push(bi);
+  }
+  if (!sites.length) return {placed:0, out:0, best};
+
+  // --- 画面の個体数には上限があるので、足りない分は弱っている個体と入れ替える（大量に入った種が場所を取る）---
+  let out = 0;
+  const need = sites.length - Math.max(0, MAXO - organisms.length);
+  if (need > 0) {
+    const weak = organisms.filter(o => o.alive && o !== selOrg && o !== possessed).sort((a, b) => a.e - b.e).slice(0, need);
+    weak.forEach(o => { o.alive = false; o._cause = '競争（ばら撒き）'; noteDeath(o, '競争（ばら撒き）'); });
+    out = weak.length; organisms = organisms.filter(o => o.alive);
+    colonies.forEach(c => { c.orgs = c.orgs.filter(o => o.alive); });
+  }
 
   // --- 環境への波及（微生物マット・栄養）---
-  // count が大きいほど環境が豊かになる（log10スケール）
   const envBoost = Math.min(0.9, Math.log10(count + 1) / 8);  // 1→0, 1000万→0.86
-
   if (world) {
-    // 全世界: 全タイルに均等ブースト
     for (let i = 0; i < N*N; i++) {
       if (WM[i] > 0.5 || NM[i] > 0.1 || VM[i] > 0.2) {
         MB[i] = Math.min(1, MB[i] + envBoost * 0.18);
         NM[i] = Math.min(1, NM[i] + envBoost * 0.10);
       }
     }
-  } else if (col) {
-    // 拠点周辺: 中心から距離に応じてブースト
-    const ci = Math.floor(col.u * N) % N, cj = Math.floor(col.v * N) % N;
+  } else {
     for (let da = -8; da <= 8; da++) for (let db = -8; db <= 8; db++) {
       const d = Math.sqrt(da*da + db*db);
       if (d > 8) continue;
@@ -2054,43 +2179,16 @@ function scatterGenes(g, count, world) {
     }
   }
 
-  // --- 代表個体の実配置 ---
-  // 配置数は log10(count) × 係数 で決め、スロットに収まる範囲で
-  // 1体→1, 100→8, 1万→16, 100万→24, 1000万→30
-  const repCount = Math.min(slots, Math.max(1, Math.round(Math.log10(count + 1) * 4.3)));
+  // --- 代表個体を置く ---
   let placed = 0;
-
-  if (world) {
-    // 全世界均等: N×N格子をランダムサンプリングして代表体を配置
-    // 格子を repCount 個のバケツに分割して各バケツから1体
-    const cellsPerRep = Math.floor((N * N) / Math.max(1, repCount));
-    for (let k = 0; k < repCount && placed < slots; k++) {
-      // このバケツ内のランダム格子を選ぶ
-      let best = null, bestSc = -1;
-      const base = k * cellsPerRep;
-      for (let trial = 0; trial < 12; trial++) {
-        const idx = (base + Math.floor(Math.random() * cellsPerRep)) % (N*N);
-        const sc = MB[idx]*2 + NM[idx] + WM[idx];
-        if (sc > bestSc) { bestSc = sc; best = idx; }
-      }
-      if (best === null) best = Math.floor(Math.random() * N*N);
-      const u = (best % N) / N, v = Math.floor(best / N) / N;
-      const o = spawnOrg(u, v, null, null, Genome.mutate(g, 0.04, 0.08));
-      if (o) placed++;
-    }
-  } else {
-    // 拠点集中: 拠点中心±0.12 UV
-    if (!col) return 0;
-    for (let k = 0; k < repCount && placed < slots; k++) {
-      const u = ((col.u + (Math.random() - 0.5) * 0.12) + 1) % 1;
-      const v = Math.max(0.01, Math.min(0.99, col.v + (Math.random() - 0.5) * 0.12));
-      const o = spawnOrg(u, v, null, null, Genome.mutate(g, 0.03, 0.05));
-      if (o) { placed++; col.orgs.push(o); }
-    }
+  for (const idx of sites) {
+    const u = ((idx % N) + Math.random()) / N, v = Math.max(.01, Math.min(.99, (Math.floor(idx / N) + Math.random()) / N));
+    const ng = Genome.mutate(g, 0.03, 0.05); ng._grade = grade;
+    const o = spawnOrg(u, v, null, null, ng);
+    if (o) { placed++; o.e = Math.max(o.e, .9); o.prot = SC_PROTECT; o.age = Math.random() * .5 * traits(o.g).life * Life.lifeFactor(o.g);   /* 年齢をばらつかせる（全員が同時に寿命を迎えないように） */ if (col && col.orgs.length < 40) col.orgs.push(o); }
   }
-
-  logEvent('GENETICS', {event:'遺伝子バラマキ', count, target: world?'世界':'拠点', placed, envBoost: envBoost.toFixed(2)});
-  return placed;
+  logEvent('GENETICS', {event:'遺伝子バラマキ', count, target: world?'世界':'拠点', placed, out, hab, best:+best.toFixed(2)});
+  return {placed, out, best};
 }
 
 // ================================================================
@@ -2113,48 +2211,52 @@ document.getElementById('sl-scatter').addEventListener('input', e => {
 });
 
 // ================================================================
-// バラマキ設定オーバーレイ（手動・特定生物種）
+// ばら撒きの共通設定（サイドバー）: 先（拠点/全世界）と量は全部の種で共通
 // ================================================================
 const SCATTER_AMOUNTS=[1,100,10000,1000000,10000000];
 const SCATTER_LABELS=['1','100','1万','100万','1000万'];
-let scatterG=null,scatterAmount=1,scatterWorld=false,scatterAfterNS=false;
-function openScatter(g,fromNS){
-  scatterG=g;scatterAmount=1;scatterWorld=false;scatterAfterNS=!!fromNS;
-  document.getElementById('scatter-info').textContent='ステータス値 '+statusValue(g).toFixed(1)+' → コピー単価 '+statusValue(g).toFixed(1)+'CP/体';
-  renderScatter();document.getElementById('scatter').style.display='flex';
+let scSet={world:false,amount:100}, scFilter={tc:'',hab:'',q:'',notify:false};
+try{const sv=JSON.parse(localStorage.getItem('primordial_scatter')||'null');if(sv){if(sv.set)Object.assign(scSet,sv.set);if(sv.filter)Object.assign(scFilter,sv.filter);}}catch(e){}
+if(SCATTER_AMOUNTS.indexOf(scSet.amount)<0)scSet.amount=100;
+function saveScSet(){try{localStorage.setItem('primordial_scatter',JSON.stringify({set:scSet,filter:scFilter}));}catch(e){}}
+function fmtCP(n){return n>=1e8?(n/1e8).toFixed(n>=1e9?0:1)+'億':n>=1e4?(n/1e4).toFixed(n>=1e5?0:1)+'万':String(n);}
+function scCost(g){return Math.ceil(statusValue(g)*scSet.amount);}
+function scMatch(g,grade,name){
+  if(scFilter.tc&&trophic(g)!==scFilter.tc)return false;
+  if(scFilter.hab&&scHabitat(g,grade)!==scFilter.hab)return false;
+  if(scFilter.q&&String(name||'').toLowerCase().indexOf(scFilter.q.toLowerCase())<0)return false;
+  return true;
 }
-function renderScatter(){
-  const amts=document.getElementById('scatter-amts');
-  amts.innerHTML=SCATTER_AMOUNTS.map((a,i)=>'<button class="nsb" data-a="'+a+'" style="padding:6px 9px;'+(a===scatterAmount?'background:rgba(100,255,150,.25);border-color:#af8':'')+'">'+SCATTER_LABELS[i]+'</button>').join('');
-  amts.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{scatterAmount=+b.dataset.a;renderScatter();}));
-  document.getElementById('scatter-tcol').style.background=scatterWorld?'':'rgba(100,255,150,.25)';
-  document.getElementById('scatter-tworld').style.background=scatterWorld?'rgba(100,255,150,.25)':'';
-  const cost=Math.ceil(statusValue(scatterG)*scatterAmount);
-  document.getElementById('scatter-cost').innerHTML='コスト: <b>'+cost.toLocaleString('en-US')+' CP</b>'+(CP<cost?' <span style="color:#f66">(CP不足)</span>':'');
+function renderScSet(){
+  document.querySelectorAll('#sc-tgt button').forEach(b=>b.classList.toggle('on',(b.dataset.w==='1')===scSet.world));
+  document.getElementById('sc-amt').innerHTML=SCATTER_AMOUNTS.map((a,i)=>'<button class="fib'+(a===scSet.amount?' on':'')+'" data-a="'+a+'">'+SCATTER_LABELS[i]+'</button>').join('');
+  document.getElementById('sc-f-tc').value=scFilter.tc;document.getElementById('sc-f-hab').value=scFilter.hab;
+  document.getElementById('sc-f-q').value=scFilter.q;document.getElementById('sc-f-notify').checked=!!scFilter.notify;
 }
-function doScatter(){
-  const cost=Math.ceil(statusValue(scatterG)*scatterAmount);
-  const col=pendingNS?pendingNS.col:focusCol;
-  if(!scatterWorld && !col){flash('対象の拠点がありません\n世界全体を選ぶか拠点を作成');return;}
-  if(!spendCP(cost,'バラマキ'))return;
-  const placed=scatterGenes(scatterG,scatterAmount,scatterWorld);
-  flash('🌱 '+SCATTER_LABELS[SCATTER_AMOUNTS.indexOf(scatterAmount)]+'体を'+(scatterWorld?'世界全体':'拠点')+'へ\n代表'+placed+'体を配置 −'+cost.toLocaleString('en-US')+'CP');
-  document.getElementById('scatter').style.display='none';
-  if(scatterAfterNS)dismissNS();
+// 拠点へ撒くときの先: 地域表示で見ている拠点 → その種が見つかった拠点 → 最初の拠点
+function scTargetCol(pref){return focusCol||(pref&&colonies.indexOf(pref)>=0?pref:null)||colonies[0]||null;}
+function doScatter(g,grade,name,pref){
+  const col=scSet.world?null:scTargetCol(pref);
+  if(!scSet.world&&!col){flash('拠点がありません\n「全世界」を選ぶか拠点を作ってください');return;}
+  const cost=scCost(g);
+  if(CP<cost){flash('ばら撒き — CP不足（必要'+fmtCP(cost)+'）');return;}
+  const gg=new Float32Array(g);if(grade!=null)gg._grade=grade;
+  const r=scatterGenes(gg,scSet.amount,scSet.world,col);
+  const where=scSet.world?'全世界':col.name;
+  if(!r.placed){flash('🌱 '+name+'\n'+where+'に、この種が生きられる場所がありません\n（CPは使っていません）');return;}
+  CP-=cost;showCpDelta(-cost);
+  const pl=trophic(g)==='plant',gr=grade!=null?grade:Evo.world.max;let top=0;organisms.forEach(o=>{if(o.alive&&!o.prot&&(trophic(o.g)==='plant')===pl&&o.grade>top)top=o.grade;});
+  const old=gr>=3&&gr<top?'\n今の'+(pl?'植物':'動物')+'より古い段階なので、約2分たつと置き換わっていきます':'';
+  flash('🌱 '+name+' を'+where+'へ '+SCATTER_LABELS[SCATTER_AMOUNTS.indexOf(scSet.amount)]+'体\n代表'+r.placed+'体が入りました'+(r.out?'（弱った'+r.out+'体と入れ替わり）':'')+' −'+fmtCP(cost)+'CP'+old);
+  renderFavs();
 }
-
-// v15: 新種エフェクトのパーティクルは中央にキャンバスが残留するバグがあったため撤去
-function showNSFX(){ /* removed: leaked green-particle overlay */ }
-function dismissNS(){pendingNS=null;document.getElementById('ns').classList.remove('show');stopNSAnim();}
-document.getElementById('ns-col').addEventListener('click',()=>{if(!pendingNS)return;if(pendingNS.alreadyColony){flash('既にこの種の拠点があります');return;}if(!spendCP(730,'新種を拠点化'))return;const ns=pendingNS,src=ns.col;addColony(((src.u+(Math.random()-.5)*.15)+1)%1,Math.max(.05,Math.min(.95,src.v+(Math.random()-.5)*.15)));dismissNS();});
-document.getElementById('ns-scatter-btn').addEventListener('click',()=>{if(!pendingNS)return;openScatter(pendingNS.g,true);});
-document.getElementById('ns-fav').addEventListener('click',()=>{if(!pendingNS)return;const g=pendingNS.g;addFavorite({g:Array.from(g),gen:0,trophic:trophic(g),name:'新種_'+trophic(g)+'_'+Math.floor(statusValue(g)),savedAt:new Date().toISOString()});flash('★ お気に入り登録');});
-document.getElementById('ns-skip').addEventListener('click',dismissNS);
-// スキャッターオーバーレイ
-document.getElementById('scatter-tcol').addEventListener('click',()=>{scatterWorld=false;renderScatter();});
-document.getElementById('scatter-tworld').addEventListener('click',()=>{scatterWorld=true;renderScatter();});
-document.getElementById('scatter-go').addEventListener('click',doScatter);
-document.getElementById('scatter-back').addEventListener('click',()=>{document.getElementById('scatter').style.display='none';});
+document.getElementById('sc-tgt').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;scSet.world=b.dataset.w==='1';saveScSet();renderScSet();renderFavs();});
+document.getElementById('sc-amt').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;scSet.amount=+b.dataset.a;saveScSet();renderScSet();renderFavs();});
+document.getElementById('sc-f-tc').addEventListener('change',e=>{scFilter.tc=e.target.value;saveScSet();renderFavs();});
+document.getElementById('sc-f-hab').addEventListener('change',e=>{scFilter.hab=e.target.value;saveScSet();renderFavs();});
+document.getElementById('sc-f-q').addEventListener('input',e=>{scFilter.q=e.target.value;saveScSet();renderFavs();});
+document.getElementById('sc-f-notify').addEventListener('change',e=>{scFilter.notify=e.target.checked;saveScSet();});
+document.getElementById('ns-toast').addEventListener('click',openFavPanel);
 
 // ---- Planet view drawing ----
 // uvToScreen / screenToUV / faceUV → Camera モジュールへ委譲済み（後段ラッパー参照）
@@ -2252,11 +2354,13 @@ const Planet3D = (function(){
     terrainCtx = terrainCanvas.getContext('2d');
     terrainTexture = new THREE.CanvasTexture(terrainCanvas);
     terrainTexture.flipY = false;
+    terrainTexture.wrapS = THREE.RepeatWrapping;          // 経度0°と360°の境目をまたいで補間する（継ぎ目を出さない）
     terrainTexture.minFilter = THREE.LinearFilter;
     terrainTexture.magFilter = THREE.LinearFilter;
     terrainTexture.generateMipmaps = false;
+    terrainTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
-    earthMesh = new THREE.Mesh(buildUVSphere(EARTH_R_SCENE,96,48),
+    earthMesh = new THREE.Mesh(buildUVSphere(EARTH_R_SCENE,128,64),
       new THREE.MeshStandardMaterial({map:terrainTexture, roughness:0.92, metalness:0.02}));
     scene.add(earthMesh);
 
@@ -2290,28 +2394,42 @@ const Planet3D = (function(){
     ready = true;
   }
 
-  // v17: 地形レイヤーは高解像度（双一次補間＋微地形ノイズ＋陰影起伏）で焼く。その他レイヤーは格子そのまま
-  const TEX_W=320, TEX_H=160;
-  let hiTexT=0;
+  // 地形レイヤーは 1024×512 で焼く。格子(N×N)の値を画素ごとに双一次補間してから色を決めるので、海岸線や雪線がぼやけない。
+  // 細かいノイズは経度方向につながるように作る（継ぎ目を出さない）
+  const TEX_W=1024, TEX_H=512;
+  let NZ=null, CN=null, shadeG=null;
+  function buildDetailNoise(){
+    NZ=new Float32Array(TEX_W*TEX_H);CN=new Float32Array(TEX_W*TEX_H);
+    const sl=TerrainGen.seamless;
+    for(let y=0;y<TEX_H;y++){const v=(y+0.5)/TEX_H;for(let x=0;x<TEX_W;x++){const u=(x+0.5)/TEX_W,p=y*TEX_W+x;
+      NZ[p]=sl(u,q=>fbm(q*60,v*30,4,5));CN[p]=sl(u,q=>fbm(q*24,v*12,4,11));}}
+  }
   function rebuildTerrainTextureHi(){
     if(terrainCanvas.width!==TEX_W){terrainCanvas.width=TEX_W;terrainCanvas.height=TEX_H;}
+    if(!NZ)buildDetailNoise();
+    if(!shadeG)shadeG=new Float32Array(N*N);
     const aN=Math.max(0,Math.min(1,simY/4.6e9));
     const img=terrainCtx.createImageData(TEX_W,TEX_H),d=img.data;
-    const col=new Float32Array(N*N*3);
-    for(let i=0;i<N*N;i++){const c=terrainRGB(HM[i],WM[i],VM[i],MB[i],FG[i],aN,ICE[i]);col[i*3]=c[0];col[i*3+1]=c[1];col[i*3+2]=c[2];}
-    const smp=(arr,stride,u,v,k)=>{const fu=u*N-0.5,fv=Math.max(0,Math.min(N-1.001,v*N-0.5)),i0=Math.floor(fu),j0=Math.floor(fv),tx=fu-i0,ty=fv-j0;
-      const I=q=>((q%N)+N)%N,J=q=>Math.max(0,Math.min(N-1,q));
-      const a=arr[(J(j0)*N+I(i0))*stride+k],b=arr[(J(j0)*N+I(i0+1))*stride+k],c=arr[(J(j0+1)*N+I(i0))*stride+k],e=arr[(J(j0+1)*N+I(i0+1))*stride+k];
-      return (a*(1-tx)+b*tx)*(1-ty)+(c*(1-tx)+e*tx)*ty;};
-    for(let y=0;y<TEX_H;y++){const v=(y+0.5)/TEX_H;for(let x=0;x<TEX_W;x++){const u=(x+0.5)/TEX_W;
-      let r=smp(col,3,u,v,0),g=smp(col,3,u,v,1),b=smp(col,3,u,v,2);
-      // 陰影起伏（北西からの光）と微地形ノイズ
-      const h0=smp(HM,1,u,v,0),hx=smp(HM,1,u+1/TEX_W,v,0),hy=smp(HM,1,u,v+1/TEX_H,0);
-      const wet=smp(WM,1,u,v,0);
-      const shade=1+((h0-hx)+(h0-hy))*9*(1-wet);
-      const nz=1+fbm(u*60,v*30,3,5)*0.18*(1-wet*0.7);
-      const k=Math.max(0.35,Math.min(1.5,shade*nz));
-      const pi=(y*TEX_W+x)*4;d[pi]=Math.min(255,r*k*255);d[pi+1]=Math.min(255,g*k*255);d[pi+2]=Math.min(255,b*k*255);d[pi+3]=255;}}
+    // 陰影起伏（北西からの光）は格子の上で中心差分をとり、あとで補間する（面のつなぎ目が出ない）
+    for(let j=0;j<N;j++){const jn=Math.max(0,j-1),js=Math.min(N-1,j+1);for(let i=0;i<N;i++){const iw=(i+N-1)%N,ie=(i+1)%N;
+      shadeG[j*N+i]=((HM[j*N+iw]-HM[j*N+ie])/8+(HM[jn*N+i]-HM[js*N+i])/4)*9;}}
+    for(let y=0;y<TEX_H;y++){
+      const fv=Math.max(0,Math.min(N-1.001,(y+0.5)/TEX_H*N-0.5)),j0=Math.floor(fv),ty=fv-j0,r0=j0*N,r1=Math.min(N-1,j0+1)*N;
+      for(let x=0;x<TEX_W;x++){
+        const fu=(x+0.5)/TEX_W*N-0.5,fi=Math.floor(fu),tx=fu-fi,i0=((fi%N)+N)%N,i1=(i0+1)%N;
+        const wa=(1-tx)*(1-ty),wb=tx*(1-ty),wc=(1-tx)*ty,we=tx*ty,a=r0+i0,b=r0+i1,c=r1+i0,e=r1+i1,p=y*TEX_W+x;
+        const cn=CN[p];
+        const h=HM[a]*wa+HM[b]*wb+HM[c]*wc+HM[e]*we+cn*.06;
+        const wet=WM[a]*wa+WM[b]*wb+WM[c]*wc+WM[e]*we+cn*.35;                 // ノイズで海岸線を入り組ませる
+        const vo=VM[a]*wa+VM[b]*wb+VM[c]*wc+VM[e]*we,mb=MB[a]*wa+MB[b]*wb+MB[c]*wc+MB[e]*we,fg=FG[a]*wa+FG[b]*wb+FG[c]*wc+FG[e]*we;
+        const ice=Math.max(0,Math.min(1,ICE[a]*wa+ICE[b]*wb+ICE[c]*wc+ICE[e]*we+cn*.2*(ICE[a]+ICE[b]+ICE[c]+ICE[e]>0?1:0)));
+        const col=terrainRGB(h,wet,vo,mb,fg,aN,ice);
+        const dry=wet>.5?0:1;
+        const shade=1+(shadeG[a]*wa+shadeG[b]*wb+shadeG[c]*wc+shadeG[e]*we)*dry;
+        const k=Math.max(0.35,Math.min(1.5,shade*(1+NZ[p]*0.18*(dry?1:.3))));
+        const pi=p*4;d[pi]=Math.min(255,col[0]*k*255);d[pi+1]=Math.min(255,col[1]*k*255);d[pi+2]=Math.min(255,col[2]*k*255);d[pi+3]=255;
+      }
+    }
     terrainCtx.putImageData(img,0,0);terrainTexture.needsUpdate=true;
   }
   function rebuildTerrainTexture(){
@@ -2346,7 +2464,7 @@ const Planet3D = (function(){
   function render(){
     if(!ready) initScene();
     const w=Math.max(1,Math.round(W)), h=Math.max(1,Math.round(H));
-    if(offCanvas.width!==w||offCanvas.height!==h){ renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); }
+    if(render._w!==w||render._h!==h){ render._w=w;render._h=h; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); }
     if(terrainTextureDirty){ rebuildTerrainTexture(); terrainTextureDirty=false; }
 
     // 太陽の方向（地球中心座標系）: 公転角 earthAngle。昼夜ターミネータもこれで決まる。
@@ -3418,8 +3536,9 @@ const EPOCHS = [
 ];
 
 // simY（正=過去）→ 地質時代名
+// 現在より前は、年代ではなくこの星で起きた出来事（Milestones）で決める。未来だけ年数で呼ぶ
 function getEpoch(sy) {
-  // 現在から最も近い（simY以下の境界）を探す
+  if (sy > 0) return Milestones.epoch().n;
   for (let i = 0; i < EPOCHS.length - 1; i++) {
     if (sy > EPOCHS[i+1].y) return EPOCHS[i].n;
   }
@@ -3434,42 +3553,101 @@ function fmtY(sy) {
     if (ad < 1e6)  return 'AD' + (ad/1000).toFixed(0) + '千年';
     return 'AD' + (ad/1e6).toFixed(2) + '百万年';
   }
-  if (sy >= 1e9)  return (sy/1e9).toFixed(2) + '億年前';
-  if (sy >= 1e6)  return (sy/1e6).toFixed(1) + '百万年前';
+  if (sy >= 1e8)  return (sy/1e8).toFixed(sy>=1e9?1:2) + '億年前';
+  if (sy >= 1e6)  return (sy/1e4).toFixed(0) + '万年前';
   if (sy >= 1000) return Math.floor(sy/1000) + '千年前';
   return Math.floor(sy) + '年前';
 }
 
-// 時代イベント — 一度発火したら再発火しない
-const firedEvents = new Set();
-function fireEvent(id, title, desc) {
-  if (firedEvents.has(id)) return; // 重複防止
-  firedEvents.add(id);
-  logEvent('ERA', {event: title, desc, simY: Math.round(simY)});
-  flash('🌟 ' + title + '\n' + desc);
-}
-
-// 出来事の通知。年代では決めず、その星で実際に起きたときに一度だけ出す（仮想の星でも意味が通るように）。
-// 進化段階の到達（真核生物・多細胞・カンブリア型・陸上動物など）は Evo.onAdvance が別に知らせる。
-// 年代だけで出していた「恐竜と花の時代」「哺乳類の台頭・人類」「人類文明の黎明」は取りやめた
-const ERA_EVENTS = [
-  // id, maxY（これより過去では発火しない）, minY（これより新しくなったら発火）, 条件fn
-  {id:'chemo',   min:-Infinity, max:Infinity, title:'化学合成細菌の誕生',      desc:'熱水噴出孔にて',      cond: ()=> organisms.some(o=>o.g[14]>.6)},
-  {id:'photo',   min:-Infinity, max:Infinity, title:'光合成の発生',            desc:'太陽エネルギーの利用', cond: ()=> organisms.some(o=>o.g[13]>.6)},
-  {id:'oxygen',  min:-Infinity, max:Infinity, title:'大酸化イベント',           desc:'大気に酸素がたまり始めた', cond: ()=> O2 >= 0.01},
-  {id:'land',     min:-Infinity, max:Infinity, title:'生命の陸上進出',           desc:'水を離れる',           cond: ()=> organisms.some(o=>{const i=Math.floor(o.u*N)%N,j=Math.floor(o.v*N)%N;return WM[j*N+i]<.5&&o.g[20]<.4;})},
-];
-
-function checkEraEvents() {
-  const sy = simY; // 現在「何年前か」
-  for (const ev of ERA_EVENTS) {
-    if (firedEvents.has(ev.id)) continue;
-    // simYがminY〜maxYの範囲内かつ条件を満たす
-    if (sy <= ev.max && sy >= ev.min && ev.cond()) {
-      fireEvent(ev.id, ev.title, ev.desc);
-    }
-  }
-}
+// ================================================================
+// Milestones — この星の年表。出来事は年代ではなく条件で決め、起きたときに一度だけ記録する
+//   地球でいつ起きたか（ref）は参考として添えるだけで、判定には使わない。仮想の星でも同じ規則で動く。
+//   repeat のあるものは何度でも起きる（全球凍結・大量絶滅・海の蒸発）。hold は「続いた年数」、cool は次に数えるまでの年数。
+//   進化段階の到達は Evo.onAdvance が知らせるので、ここでは年表に書くだけ（quiet）。
+// ================================================================
+let lineageCount=0,lineagePeak=0,lossRate=0;
+// 多細胞の系統を、新種の判定と同じ遺伝子の距離でまとめて数える。
+// 減少率は、直近2000万年の最大値からの減り方。系統が半分以下になり、個体も4割以上減ったときに 0.5 を超える
+// （系統はふだんも入れ替わって数が揺れるので、個体が減っていない入れ替わりは絶滅に数えない）
+const linHist=[];const LIN_WINDOW=2e7;
+function countLineages(){const reps=[];let n=0;
+  for(const o of organisms){if(!o.alive||o.grade<3)continue;n++;
+    if(reps.length<80&&!reps.some(r=>gdist(r,o.g)<.22))reps.push(o.g);}
+  lineageCount=reps.length;
+  const age=4.6e9-simY;linHist.push({age,c:lineageCount,n});
+  while(linHist.length&&age-linHist[0].age>LIN_WINDOW)linHist.shift();
+  let pc=0,pn=0;for(const h of linHist){if(h.c>pc)pc=h.c;if(h.n>pn)pn=h.n;}
+  lineagePeak=pc;
+  lossRate=pc>=5?Math.max(0,Math.min(1-lineageCount/pc,(1-n/pn)/.8)):0;}
+const Milestones=(function(){
+  const E='地球では';
+  const grade=k=>({id:'g'+k,title:Evo.GRADES[k].name,desc:Evo.GRADES[k].sub,ref:E+Evo.GRADES[k].ago,quiet:true,minor:k===2||k===5,
+    cond:()=>!!Evo.world.first[k],need:Evo.REQ[k].txt});
+  const DEFS=[
+    {id:'ocean',icon:'🌊',title:'海の誕生',desc:'地表が冷え、雨が降り続いて海ができた',ref:E+'約44億年前',cond:s=>s.oceanFrac>.05,need:'地表が冷えて、雨が海をつくる'},
+    {id:'life',title:'生命の誕生',desc:'熱水噴出孔のまわりに最初の細胞',ref:E+'約40〜38億年前',needs:'ocean',cond:s=>s.life,need:'海があり、微生物が広がる'},
+    {id:'photo',title:'酸素を出す光合成',desc:'恒星の光で水を分解し、酸素を出す',ref:E+'約30〜27億年前',cond:s=>s.photoFrac>.02,need:'海に微生物がいる年数を重ねる'},
+    {id:'goe',title:'大酸化イベント',desc:'大気に酸素がたまり始めた',ref:E+'約24億年前',cond:s=>s.O2>=.01,hold:1e6,need:'光合成の酸素が、火山ガスによる消費を上回る（大気の酸素 ≥ 1%）'},
+    grade(1),grade(2),grade(3),grade(4),grade(5),grade(6),
+    {id:'deep',title:'深い海に酸素が届く',desc:'深海まで動物が住める',ref:E+'約5.4〜4億年前',quiet:true,cond:s=>s.oxic&&!s.anoxic&&!s.snowball,hold:1e7,need:'大気の酸素が増え、冷たい水が深海へ沈む'},
+    {id:'landPlant',title:'陸上植物',desc:'陸が緑になる',ref:E+'約4.7億年前',quiet:true,cond:s=>s.landPlants,need:'酸素 ≥ 4%（オゾン層）で、海藻が岸に接している'},
+    {id:'land',title:'動物の上陸',desc:'水を離れて陸で暮らす',ref:E+'約4.2〜3.7億年前',needs:'landPlant',cond:s=>s.landAnimal,need:'陸に植物があり、乾燥に耐える体をもつ'},
+    grade(7),grade(8),grade(9),
+    {id:'snowball',icon:'❄',title:'全球凍結',desc:'氷が赤道まで達した',end:'全球凍結の終わり',endIcon:'☀',endDesc:'火山のCO2がたまり、氷が解けた',ref:'',repeat:true,cond:s=>s.snowball},
+    {id:'extinction',icon:'☠',title:'大量絶滅',desc:'多細胞の系統と個体の半分以上が失われた',ref:'',repeat:true,cond:s=>s.lossRate>=.5,cool:2e7},
+    {id:'oceanLost',icon:'♨',title:'海の蒸発',desc:'暑すぎて海が干上がった',end:'海の復活',endIcon:'🌊',endDesc:'雨が戻り、ふたたび海ができた',ref:'',needs:'ocean',repeat:true,cond:s=>s.oceanFrac<.005&&s.hasWater},
+  ];
+  const SNOW_REF=[E+'約24〜22億年前（ヒューロニアン）',E+'約7.2〜6.6億年前（スターチアン）',E+'約6.5〜6.35億年前（マリノアン）'];
+  const log=[];                 // {id,n,age,title,ref,cause,minor}  この星の年表（古い順）
+  const st={};                  // id → {since,on,count,last}
+  let tick=0;
+  const has=id=>log.some(e=>e.id===id);
+  function snapshot(){return{age:4.6e9-simY,snowball:Climate.S.snowball,oceanFrac,hasWater:OCEAN_VOL>0,O2,oxic,anoxic:Ocean.S.anoxic,
+    photoFrac,life:lifeYears>0||organisms.length>0,landPlants:Evo.world.landPlants,lossRate,
+    landAnimal:organisms.some(o=>{if(!o.alive||o.grade<4||o.g[20]>=.4)return false;const i=Math.floor(o.u*N)%N,j=Math.floor(o.v*N)%N;return WM[j*N+i]<.5;})};}
+  function fire(m,s,ending){const q=st[m.id];
+    if(!ending)q.count++;
+    const title=(m.repeat&&q.count>1?'第'+q.count+'回 ':'')+(ending?m.end:m.title);
+    const ref=m.id==='snowball'&&!ending?(SNOW_REF[q.count-1]||''):(ending?'':m.ref||'');
+    log.push({id:m.id+(ending?':end':''),n:q.count,age:s.age,title,ref,cause:m.id==='extinction'&&!ending&&api.cause&&s.age-causeAge<3e7?api.cause:'',minor:!!m.minor||!!ending});if(m.id==='extinction'&&!ending)api.cause='';
+    logEvent('ERA',{event:title,age:Math.round(s.age),simY:Math.round(simY)});
+    if(!m.quiet)flash((ending?m.endIcon||'🌟':m.icon||'🌟')+' '+title+'\n'+(ending?m.endDesc||'':m.desc));
+    const p=document.getElementById('tl-panel');if(p&&p.style.display==='flex'&&typeof renderTimeline==='function')renderTimeline();}
+  function check(){
+    if(tick++%10===0)countLineages();
+    const s=snapshot();
+    for(const m of DEFS){const q=st[m.id]||(st[m.id]={since:null,on:false,count:0,last:-1e18});
+      if(m.needs&&!has(m.needs))continue;
+      const ok=!!m.cond(s);
+      if(!m.repeat){if(q.count)continue;
+        if(!ok){q.since=null;continue;}
+        if(q.since==null)q.since=s.age;
+        if(s.age-q.since>=(m.hold||0))fire(m,s);
+      }else{
+        if(ok&&!q.on){if(q.since==null)q.since=s.age;
+          if(s.age-q.since>=(m.hold||0)&&s.age-q.last>=(m.cool||0)){q.on=true;q.last=s.age;fire(m,s);}}
+        else if(!ok){q.since=null;if(q.on){q.on=false;if(m.end)fire(m,s,true);}}
+      }}}
+  // 時代名: 通過した節目で決める。顕生代の3つは、動物の多様化の後に起きた大量絶滅の回数で分ける
+  function epoch(){
+    if(!has('ocean')||!has('life'))return{n:'冥王代',col:'#ff6622'};
+    if(!has('goe'))return{n:'太古代',col:'#ff9944'};
+    if(!has('g6'))return{n:'原生代',col:'#44bbff'};
+    const a=log.find(e=>e.id==='g6').age,x=log.filter(e=>e.id==='extinction'&&e.age>a).length;
+    return x===0?{n:'古生代',col:'#44ff88'}:x===1?{n:'中生代',col:'#88ff44'}:{n:'新生代',col:'#ffff44'};}
+  // 絶滅の原因（隕石・巨大噴火）。3000万年以内に起きた大量絶滅に添える
+  let causeAge=0;
+  function setCause(txt){api.cause=txt;causeAge=4.6e9-simY;}
+  // 節目ではない出来事（大きな隕石・巨大噴火）を年表に書く
+  function note(title,ref){log.push({id:'note',n:0,age:4.6e9-simY,title,ref:ref||'',cause:'',minor:true});
+    const p=document.getElementById('tl-panel');if(p&&p.style.display==='flex'&&typeof renderTimeline==='function')renderTimeline();}
+  // まだ起きていない節目のうち、最初のもの
+  function next(){return DEFS.find(m=>!m.repeat&&!has(m.id))||null;}
+  function reset(){log.length=0;for(const k in st)delete st[k];tick=0;linHist.length=0;lineageCount=lineagePeak=lossRate=0;api.cause='';}
+  const api={DEFS,log,check,epoch,next,reset,has,setCause,note,cause:''};
+  return api;
+})();
+function checkEraEvents(){Milestones.check();}
 let hudT=0;
 function updHUD(){
   const aN = Math.max(0, simY)/4.6e9, cool = 1-aN;
@@ -3624,8 +3802,8 @@ document.getElementById('b-pause').addEventListener('click',()=>{paused=true;doc
 document.getElementById('b-play').addEventListener('click',()=>{paused=false;document.getElementById('b-play').classList.add('on');document.getElementById('b-pause').classList.remove('on');});
 document.getElementById('b-layer').addEventListener('click',()=>{layer=(layer+1)%5;terrainTextureDirty=true;document.getElementById('b-layer').textContent=['地形','温度','微生物','化学','酸素'][layer];});
 document.getElementById('b-reset').addEventListener('click',()=>{
-  Evo.reset();Disturb.reset();
-  simY=4.6e9;clkY=4600000000;clkF=0;futureY=0;realtimeMode=false;jumpSteps=0;ivT=0;document.getElementById('skip-ov').style.display='none';firedEvents.clear();timeFrozen=false;possessed=null;paused=true;playerSpeed=SPD_VALS[4];organisms.length=0;colonies.length=0;selOrg=null;CP=200;genMax=0;orgId=0;colId=0;knownSp.length=0;pendingNS=null;colonyMode=false;focusCol=null;
+  Evo.reset();Disturb.reset();Geo.reset();
+  simY=4.6e9;clkY=4600000000;clkF=0;futureY=0;realtimeMode=false;jumpSteps=0;ivT=0;document.getElementById('skip-ov').style.display='none';Milestones.reset();timeFrozen=false;possessed=null;paused=true;playerSpeed=SPD_VALS[4];organisms.length=0;colonies.length=0;selOrg=null;CP=200;genMax=0;orgId=0;colId=0;knownSp.length=0;pendingNS=null;newSp.length=0;colonyMode=false;focusCol=null;
   MB.fill(0);VR.fill(0);FG.fill(0);OM.fill(0);PM.fill(0);
   O2=0;globalCO2=.95;globalCH4=.55;photoBiomass=0;photoProd=0;peakCluster=0;
   gameLog.length=0;for(const k in logStats)delete logStats[k];clusterTierFired={};
@@ -3811,8 +3989,8 @@ document.getElementById('mv-back').addEventListener('click',()=>setView(focusCol
 document.getElementById('mv-save').addEventListener('click',()=>{
   if(!mvSelOrg){flash('生物を選択してください');return;}
   const name='G'+mvSelOrg.gen+'_'+trophic(mvSelOrg.g);
-  addFavorite({g:Array.from(mvSelOrg.g),gen:mvSelOrg.gen,trophic:trophic(mvSelOrg.g),name,savedAt:new Date().toISOString()});
-  document.getElementById('fav').classList.add('open');
+  addFavorite({g:Array.from(mvSelOrg.g),gen:mvSelOrg.gen,grade:mvSelOrg.grade,trophic:trophic(mvSelOrg.g),name,savedAt:new Date().toISOString()});
+  openFavPanel();
 });
 document.getElementById('mv-prop').addEventListener('click',()=>{
   if(!focusCol){flash('地域拠点なし');return;}if(!spendCP(30,'ミクロ伝播'))return;
@@ -3848,35 +4026,58 @@ function addFavorite(data){
   favs.push({...data,id:Date.now()});saveFavs();renderFavs();flash('★ '+data.name+' 保存');
 }
 function removeFav(id){favs=favs.filter(f=>f.id!==id);saveFavs();renderFavs();}
-function deployFav(id){
-  const fav=favs.find(f=>f.id===id);if(!fav)return;
-  if(!spendCP(30,fav.name+' 投入'))return;
-  const u=focusCol?((focusCol.u+(Math.random()-.5)*.06)+1)%1:Math.random();
-  const v=focusCol?Math.max(.01,Math.min(.99,focusCol.v+(Math.random()-.5)*.06)):Math.random();
-  const o=spawnOrg(u,v,null,null,fav.g);
-  if(o&&focusCol)focusCol.orgs.push(o);
-  flash(fav.name+' 投入 -30CP');
-}
 function deployFavMicro(id){
   const f2=favs.find(f=>f.id===id);if(!f2)return;
   if(!spendCP(10,f2.name+' ミクロ投入'))return;
   mvSpawn(new Float32Array(f2.g),(Math.random()-.5)*200,(Math.random()-.5)*200);
   flash(f2.name+' ミクロ投入 -10CP');
 }
-// お気に入り個体を拠点/世界へ大量バラマキ（1〜数千万）
-function scatterFav(id){const f=favs.find(x=>x.id===id);if(!f)return;openScatter(Genome.deserialize(f.g),false);}
-
+function escH(t){return String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+const favOpenDet={};   // 詳細を開いている行
 function renderFavs(){
-  const el=document.getElementById('fav-list');
-  if(!favs.length){el.innerHTML='<div style="color:#444;font-size:9px;padding:10px;text-align:center">ミクロ視点で生物を★保存</div>';return;}
-  const TNAMES={plant:'🌿植物',herbivore:'🦌草食',carnivore:'🦁肉食',omnivore:'◎雑食',detritivore:'🍂腐食'};
-  el.innerHTML=favs.map(f=>{
-    const g=f.g||[];const szCost=(g[16]||0)*(g[16]||0)*5+(g[22]||0)*3;const warn=szCost>3?'⚠️高消費':''
-    return '<div class="fi"><div class="fi-nm">'+f.name+'</div><div class="fi-st">G'+f.gen+' '+(TNAMES[f.trophic]||f.trophic)+' '+warn+'</div><div class="fi-bts"><button class="fib g" onclick="scatterFav('+f.id+')">🌱バラマキ</button><button class="fib g" onclick="deployFav('+f.id+')">🌍投入(30CP)</button><button class="fib g" onclick="deployFavMicro('+f.id+')">🔬投入(10CP)</button><button class="fib r" onclick="removeFav('+f.id+')">🗑</button></div></div>';
-  }).join('');
+  const el=document.getElementById('fav-list');if(!el)return;
+  const HAB={water:'水',land:'陸'};
+  const line=(key,name,g,grade,sub,btns,cls)=>{
+    const cost=scCost(g),short=CP<cost;
+    return '<div class="fi sp '+cls+'" data-k="'+key+'" title="クリックでばら撒く"><div class="fi-nm">'+escH(name)+'</div>'
+      +'<div class="fi-st">'+sub+' '+HAB[scHabitat(g,grade)]+' · <span style="color:'+(short?'#f66':'#fc6')+'">'+fmtCP(cost)+'CP</span></div>'
+      +'<div class="fi-bts">'+btns+'</div>'+(favOpenDet[key]?'<div class="fi-det">'+nsStatusHTML(g,grade)+'</div>':'')+'</div>';
+  };
+  const ns=newSp.filter(e=>scMatch(e.g,e.grade,e.name));
+  const fv=favs.filter(f=>scMatch(Genome.deserialize(f.g||[]),f.grade,f.name));
+  let html='<div class="fi-sec">🧬 新しい生命 ('+ns.length+(ns.length<newSp.length?'/'+newSp.length:'')+')</div>';
+  if(!ns.length)html+='<div style="color:#444;font-size:9px;padding:4px 6px">'+(newSp.length?'条件に合う種はありません':'まだありません')+'</div>';
+  html+=ns.map(e=>line('n'+e.id,e.name,e.g,e.grade,fmtY(e.simY)+' '+escH(e.col.name),
+    '<button class="fib g" data-act="save">★保存</button><button class="fib" data-act="det">詳細</button><button class="fib g" data-act="col">🏴拠点化(730)</button><button class="fib r" data-act="del">✕</button>','new')).join('');
+  html+='<div class="fi-sec">★ お気に入り ('+fv.length+(fv.length<favs.length?'/'+favs.length:'')+')</div>';
+  if(!fv.length)html+='<div style="color:#444;font-size:9px;padding:4px 6px">'+(favs.length?'条件に合う種はありません':'新しい生命の「★保存」か、ミクロ視点で保存')+'</div>';
+  html+=fv.map(f=>{const g=Genome.deserialize(f.g||[]);const warn=(g[16]*g[16]*5+g[22]*3)>3?' ⚠️高消費':'';
+    return line('f'+f.id,f.name,g,f.grade,'G'+(f.gen||0)+' '+(NAME_TN[f.trophic]||f.trophic||'')+(f.grade!=null?'・'+Evo.label(f.grade,g):'')+warn,
+      '<button class="fib" data-act="det">詳細</button><button class="fib g" data-act="micro">🔬投入(10CP)</button><button class="fib r" data-act="del">🗑</button>','');}).join('');
+  el.innerHTML=html;updFavTog();
 }
+document.getElementById('fav-list').addEventListener('click',ev=>{
+  const row=ev.target.closest('.fi');if(!row)return;
+  const key=row.dataset.k,isNew=key[0]==='n',id=+key.slice(1);
+  const e=isNew?newSp.find(x=>x.id===id):favs.find(x=>x.id===id);if(!e)return;
+  const g=isNew?e.g:Genome.deserialize(e.g||[]);
+  const btn=ev.target.closest('button');
+  if(!btn){doScatter(g,e.grade,e.name,isNew?e.col:null);return;}
+  const act=btn.dataset.act;
+  if(act==='det'){favOpenDet[key]=!favOpenDet[key];renderFavs();}
+  else if(act==='del'){if(isNew){newSp=newSp.filter(x=>x!==e);renderFavs();}else removeFav(id);}
+  else if(act==='micro')deployFavMicro(id);
+  else if(act==='save')addFavorite({g:Array.from(e.g),gen:0,grade:e.grade,trophic:e.tc,name:e.name,savedAt:new Date().toISOString()});
+  else if(act==='col'){
+    const src=colonies.indexOf(e.col)>=0?e.col:colonies[0];if(!src){flash('元になる拠点がありません');return;}
+    if(colonies.length>=8){flash('拠点上限(8)');return;}
+    if(!spendCP(730,'新種を拠点化'))return;
+    const nc=addColony(((src.u+(Math.random()-.5)*.15)+1)%1,Math.max(.05,Math.min(.95,src.v+(Math.random()-.5)*.15)));
+    if(nc){const gg=new Float32Array(e.g);gg._grade=e.grade;scatterGenes(gg,100,false,nc);}
+  }
+});
 
-document.getElementById('fav-tog').addEventListener('click',()=>document.getElementById('fav').classList.toggle('open'));
+document.getElementById('fav-tog').addEventListener('click',()=>{if(document.getElementById('fav').classList.contains('open'))document.getElementById('fav').classList.remove('open');else openFavPanel();});
 document.getElementById('fav-x').addEventListener('click',()=>document.getElementById('fav').classList.remove('open'));
 document.getElementById('fav-exp').addEventListener('click',()=>{
   // Model3D/Genome IF で 3Dモデル・生命パラメータも書き出し（読み込み時は遺伝子から再生成）
@@ -3959,37 +4160,6 @@ let detDragging = false, detDragX = 0;
 let detRafId = null;
 let detState = null, detPhysT = 0;
 
-// 新種発見キャンバスアニメ
-let nsRafId = null;
-function startNSAnim(g) {
-  if (nsRafId) { cancelAnimationFrame(nsRafId); nsRafId = null; }
-  const cv3 = document.getElementById('ns-canvas');
-  if (!cv3) return;
-  const ctx3 = cv3.getContext('2d');
-  cv3.width = 280; cv3.height = 280;
-  const model = buildBody3D(g);
-  const pst = HAS3D()? Preview3D.makeState(model,1) : null;
-  const t0 = performance.now();
-  let yaw = 0;
-  function frame() {
-    if (!document.getElementById('ns').classList.contains('show')) { nsRafId = null; return; }
-    if (pst) { try{ Preview3D.render(pst, cv3, {yaw, dt:1/60}); }catch(e){ console.error(e); } yaw += 0.006; nsRafId = requestAnimationFrame(frame); return; }
-    const w = 140, h = 140;
-    ctx3.fillStyle = '#000d18'; ctx3.fillRect(0, 0, w, h);
-    ctx3.beginPath(); ctx3.ellipse(w*.5, h*.8, w*.2, h*.04, 0, 0, Math.PI*2);
-    ctx3.fillStyle = 'rgba(0,0,0,.3)'; ctx3.fill();
-    const t = (performance.now()-t0)*.001;
-    const sc = Math.min(w,h) / (model.size * 5.5);
-    drawCreature3D(model, w*.5, h*.6, sc, yaw, t, false, null, ctx3);
-    yaw += 0.012;
-    nsRafId = requestAnimationFrame(frame);
-  }
-  frame();
-}
-function stopNSAnim() {
-  if (nsRafId) { cancelAnimationFrame(nsRafId); nsRafId = null; }
-}
-
 function openDetailView(o) {
   if (!o || !o.alive) return;
   detOrg = o;
@@ -4048,6 +4218,23 @@ function renderEvoPanel(){
 }
 document.getElementById('b-evo').addEventListener('click',()=>{document.getElementById('evo-panel').style.display='flex';renderEvoPanel();});
 document.getElementById('evo-close').addEventListener('click',()=>{document.getElementById('evo-panel').style.display='none';});
+function fmtAge(a){return a>=1e8?(a/1e8).toFixed(2)+'億年':a>=1e4?(a/1e4).toFixed(0)+'万年':Math.round(a)+'年';}
+function renderTimeline(){
+  const body=document.getElementById('tl-body');if(!body)return;
+  const ep=Milestones.epoch(),age=4.6e9-simY;
+  let h=`<div style="font-size:11px;color:#9ab;line-height:1.7;margin-bottom:10px">時代の名前と出来事は、年代ではなく<b>この星で実際に起きたこと</b>で決まります。右の列は、同じ出来事が地球で起きた時期（参考）です。<br>
+    いまの時代: <b style="color:${ep.col}">${simY>0?ep.n:getEpoch(simY)}</b>　星の誕生から <b>${fmtAge(age)}</b>（${fmtY(simY)}）</div>`;
+  h+='<table style="width:100%;border-collapse:collapse;font-size:11px;line-height:1.9">';
+  h+='<tr style="color:#7a8a99;text-align:left"><th style="font-weight:normal;padding-right:12px">星の誕生から</th><th style="font-weight:normal;padding-right:12px">この星では</th><th style="font-weight:normal">出来事</th><th style="font-weight:normal">地球では</th></tr>';
+  if(!Milestones.log.length)h+='<tr><td colspan="4" style="color:#667">まだ何も起きていない</td></tr>';
+  for(const e of Milestones.log)h+=`<tr style="border-top:1px solid rgba(120,140,160,.12)"><td style="color:#8ab;padding-right:12px;white-space:nowrap">${fmtAge(e.age)}</td><td style="color:#8ab;padding-right:12px;white-space:nowrap">${fmtY(4.6e9-e.age)}</td><td style="color:${e.minor?'#9ab':'#9fe0a8'}">${e.title}${e.cause?'<span style="color:#a99">（'+e.cause+'）</span>':''}</td><td style="color:#7a8a99">${e.ref}</td></tr>`;
+  h+='</table>';
+  const nx=Milestones.next();
+  if(nx)h+=`<div style="margin-top:12px;padding:8px;border:1px solid rgba(255,220,140,.35);border-radius:6px;font-size:11px;line-height:1.7;color:#ffe9a8">▶ 次の節目: <b>${nx.title}</b>${nx.ref?' <span style="color:#7a8a99">（'+nx.ref+'）</span>':''}<br><span style="color:#cba">条件 — ${nx.need}</span></div>`;
+  body.innerHTML=h;
+}
+document.getElementById('b-tl').addEventListener('click',()=>{document.getElementById('tl-panel').style.display='flex';renderTimeline();});
+document.getElementById('tl-close').addEventListener('click',()=>{document.getElementById('tl-panel').style.display='none';});
 // 新しい段階に到達したら通知
 Evo.onAdvance=(grade,o)=>{const G=Evo.GRADES[grade];
   logEvent('EVOLUTION',{grade,name:Evo.label(grade,o.g),simY:Math.round(simY)});
@@ -4214,7 +4401,7 @@ document.getElementById('det-possess').addEventListener('click', ()=>{ if(detOrg
 document.getElementById('det-save').addEventListener('click', ()=>{
   if(!detOrg)return;
   const name='G'+detOrg.gen+'_'+trophic(detOrg.g);
-  addFavorite({g:Array.from(detOrg.g),gen:detOrg.gen,trophic:trophic(detOrg.g),name,savedAt:new Date().toISOString()});
+  addFavorite({g:Array.from(detOrg.g),gen:detOrg.gen,grade:detOrg.grade,trophic:trophic(detOrg.g),name,savedAt:new Date().toISOString()});
   flash('★ 保存: '+name);
 });
 
@@ -4687,9 +4874,10 @@ function renderPlanets(){
   document.getElementById('pl-info').innerHTML=plSel.desc+'<br>受ける光: 地球の'+Math.round(flux*100)+'%　海: '+Math.round(plSel.ocean*100)+'%　火山: ×'+plSel.outgas.toFixed(1);
 }
 renderPlanets();
+document.getElementById('pl-impact').addEventListener('input',e=>{const v=+e.target.value;document.getElementById('pl-impact-v').textContent=v===0?'なし':'×'+v.toFixed(1);});
 document.getElementById('start-go').addEventListener('click',()=>{
   document.getElementById('start').style.display='none';
-  PLANET=Object.assign({},plSel);initWorld();terrainTextureDirty=true;updHUD();
+  PLANET=Object.assign({},plSel,{impactRate:+document.getElementById('pl-impact').value});initWorld();terrainTextureDirty=true;updHUD();
   logEvent('TERRAIN',{event:'惑星を選択',planet:PLANET.name,starL:PLANET.starL,dist:PLANET.dist,ocean:PLANET.ocean});
   flash('⚪ 無の'+(PLANET.id==='custom'?'星':PLANET.name)+'から開始\n惑星を右クリックで拠点を設置');
 });
@@ -4837,7 +5025,7 @@ window.ModuleLoader = ModuleLoader;
 
 // ---- Main loop ----
 let terrT=0;
-initWorld();renderFavs();updHUD();
+initWorld();renderScSet();renderFavs();updHUD();
 logEvent('TERRAIN',{event:'初期化',simY:Math.round(simY),epoch:'冥王代'});
 showStartScreen();
 
@@ -4866,6 +5054,7 @@ function loop(){
     const sdt = dt * bio / steps;
     for(let s=0;s<steps;s++){simMicrobes(sdt);simOrgs(sdt);simColonies(sdt);Disturb.step(sdt);}
     if(view===V_MICRO)for(let s=0;s<steps;s++)simMV(sdt);
+    Geo.step(yearsDelta);
     updateChemistry(dt,effSpd);
     checkEraEvents();
     periodicLog(dt);
