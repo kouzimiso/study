@@ -85,7 +85,7 @@ canvas{display:block;position:fixed;top:0;left:0;touch-action:none}
         <label style="font-size:9px;color:#706050;white-space:nowrap;min-width:44px">速度<br><span style="color:#405040;font-size:7px">古代ほど速</span></label>
         <input type="range" id="sl-spd" min="0" max="8" step="1" value="4"
           style="flex:1;accent-color:#ffaa44;height:4px">
-        <span id="sl-spd-lbl" style="font-size:9px;color:#ffaa44;min-width:52px;text-align:right">×1000</span>
+        <span id="sl-spd-lbl" style="font-size:9px;color:#ffaa44;min-width:52px;text-align:right">×1万</span>
       </div>
       <!-- 自動バラマキ -->
       <div style="display:flex;align-items:center;gap:8px">
@@ -3515,7 +3515,7 @@ document.getElementById('b-play').addEventListener('click',()=>{paused=false;doc
 document.getElementById('b-layer').addEventListener('click',()=>{layer=(layer+1)%5;terrainTextureDirty=true;document.getElementById('b-layer').textContent=['地形','温度','微生物','化学','酸素'][layer];});
 document.getElementById('b-reset').addEventListener('click',()=>{
   Evo.reset();Disturb.reset();
-  simY=4.6e9;clkY=4600000000;clkF=0;futureY=0;realtimeMode=false;firedEvents.clear();timeFrozen=false;possessed=null;paused=true;playerSpeed=SPD_VALS[4];organisms.length=0;colonies.length=0;selOrg=null;CP=200;genMax=0;orgId=0;colId=0;knownSp.length=0;pendingNS=null;colonyMode=false;focusCol=null;
+  simY=4.6e9;clkY=4600000000;clkF=0;futureY=0;realtimeMode=false;firedEvents.clear();timeFrozen=false;possessed=null;paused=true;playerSpeed=SPD_VALS[4];{const _sl=document.getElementById("sl-spd");if(_sl){_sl.value=4;document.getElementById("sl-spd-lbl").textContent=SPD_LBLS[4];}}organisms.length=0;colonies.length=0;selOrg=null;CP=200;genMax=0;orgId=0;colId=0;knownSp.length=0;pendingNS=null;colonyMode=false;focusCol=null;
   MB.fill(0);VR.fill(0);FG.fill(0);OM.fill(0);PM.fill(0);
   O2=0;globalCO2=.95;globalCH4=.55;photoBiomass=0;peakCluster=0;
   gameLog.length=0;for(const k in logStats)delete logStats[k];for(const k in eventFired)delete eventFired[k];clusterTierFired={};
@@ -3548,10 +3548,28 @@ let bioMulNow=1,ageRate=0,speedLimited=0,effSpdNow=0;
 const AGE_RATE=0.4;   // 年齢の進み方（生物の時間1秒あたり）。寿命 traits().life はこの単位
 function bioMul(){const i=SPD_VALS.indexOf(playerSpeed);if(i>=0&&i<BIO_BASE)return BIO_SLOW[i];return Math.max(1,playerSpeed/SPD_VALS[BIO_BASE]);}
 
-document.getElementById('sl-spd').addEventListener('input', e=>{
-  playerSpeed = SPD_VALS[+e.target.value];
-  document.getElementById('sl-spd-lbl').textContent = SPD_LBLS[+e.target.value];
-});
+function setSpeedIdx(i){
+  i=Math.max(0,Math.min(SPD_VALS.length-1,i|0));
+  playerSpeed=SPD_VALS[i];
+  const sl=document.getElementById('sl-spd');if(sl)sl.value=i;
+  document.getElementById('sl-spd-lbl').textContent=SPD_LBLS[i];
+  spdLimT=0;spdAch=-1;
+}
+document.getElementById('sl-spd').addEventListener('input', e=>{ setSpeedIdx(+e.target.value); });
+// 計算優先の自動調整: 計算が追いつかない状態が続いたら、スライダー（設定）自体を「計算できる速さ」の段階に下げる
+// spdAch=実際に回せた生物の計算倍率（指数移動平均）, spdLimT=追いつかない状態の継続時間(秒)
+let spdLimT=0,spdAch=-1;
+const SPD_AUTO_WAIT=1.5;
+function autoSpeedAdjust(dt,achieved,frac){
+  spdAch=spdAch<0?achieved:spdAch*0.9+achieved*0.1;
+  if(frac<0.98)spdLimT+=dt;else spdLimT=Math.max(0,spdLimT-dt*2);
+  if(spdLimT<SPD_AUTO_WAIT)return;
+  const cur=SPD_VALS.indexOf(playerSpeed);if(cur<=BIO_BASE){spdLimT=0;return;}
+  // 回せた倍率に収まる最大の段階（×1万=1倍より下には下げない：×1万以下は1フレーム1回で必ず計算できる）
+  let t=BIO_BASE;for(let i=cur-1;i>BIO_BASE;i--){if(SPD_VALS[i]/SPD_VALS[BIO_BASE]<=spdAch){t=i;break;}}
+  setSpeedIdx(t);
+  flash('⚙ 計算が追いつかないため\n速度設定を '+SPD_LBLS[t]+' に下げました');
+}
 
 // sl-cap は廃止（HTML側も削除済み）。念のため存在チェック
 if(document.getElementById('sl-cap')){
@@ -4696,6 +4714,7 @@ function loop(){
     // CP: 1 day per in-game day
     const effSpd   = effectiveSpeed(simY, playerSpeed)*frac;   // 計算が追いつく分だけの実効速度
     speedLimited=speedLimited*0.9+(frac<0.98?1:0)*0.1;effSpdNow=effSpd;
+    autoSpeedAdjust(dt,B*frac,frac);
     const yearsDelta = effSpd * dt;          // 実効速度(年/秒) × dt(秒)
     CP = Math.min(1e12, CP + yearsDelta * 365);   // 上限拡大：数千万規模のバラマキに対応
     advanceClock(yearsDelta);                // 巨大整数カレンダーを進める
