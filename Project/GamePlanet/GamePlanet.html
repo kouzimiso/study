@@ -93,7 +93,7 @@ canvas{display:block;position:fixed;top:0;left:0;touch-action:none}
         <label style="font-size:9px;color:#706050;white-space:nowrap;min-width:44px">速度<br><span style="color:#405040;font-size:7px">古代ほど速</span></label>
         <input type="range" id="sl-spd" min="0" max="8" step="1" value="4"
           style="flex:1;accent-color:#ffaa44;height:4px">
-        <span id="sl-spd-lbl" style="font-size:9px;color:#ffaa44;min-width:52px;text-align:right">×1000</span>
+        <span id="sl-spd-lbl" style="font-size:9px;color:#ffaa44;min-width:52px;text-align:right">×1万</span>
       </div>
       <!-- 自動バラマキ -->
       <div style="display:flex;align-items:center;gap:8px">
@@ -303,6 +303,7 @@ window.Genome = {
     <button class="fib g" id="fav-exp">📤 エクスポート</button>
     <button class="fib" id="fav-imp-btn">📥 インポート</button>
     <input type="file" id="fav-imp" accept=".json" style="display:none">
+    <a class="fib" href="CellGenesis.html" target="_blank" style="text-align:center;text-decoration:none" title="微生物が集まって一つの生命になるシミュレーション。生まれた生命はここに届きます">🧫 CellGenesis で生命をつくる</a>
     <div style="font-size:8px;color:#444;text-align:center;line-height:1.5;margin-top:3px">JSONは自由編集可能<br>強い生物は環境整備が必要</div>
   </div>
 </div>
@@ -313,6 +314,7 @@ window.Genome = {
 <script src="Ocean.js"></script>
 <script src="CreatureRig.js"></script>
 <script src="CreatureEngine.js"></script>
+<script src="CellForm3D.js"></script>
 <script src="Evolution.js"></script>
 <script src="CreatureRender3D.js"></script>
 <script src="LifeCycle.js"></script>
@@ -475,14 +477,14 @@ function clamp(v,a,b){return v<a?a:v>b?b:v;}
 function orgScale(o){
   // 多細胞化で得た細胞数 N → 体の線寸法 ∝ N^(1/3)。基準: N=1e12細胞（細胞径10μm・体長≈12cm）で倍率1.0
   // （表示上の下限0.15・上限6。顕微鏡サイズの群体も地域で見えるように下限を設ける）
-  if(o.mc&&o.mc.cells)return clamp(Math.cbrt(o.mc.cells/1e12),0.15,6);
+  if(o.mc&&o.mc.cells)return clamp(Math.cbrt(o.mc.cells/1e12),o.cells&&o.grade<=(o.cells[0]&&o.cells[0].length>=5?6:5)?0.3:0.15,6);   // CellGenesis 由来の細胞の塊は見やすく少し大きめに
   if(o.multicell)return clamp(Math.pow(o.multicell,0.35)/4,0.5,3);
   return 1;
 }
 function rigFor(o){
   const s=orgScale(o)*Life.growScale(o);
   if(!o._rig||o._rigScale!==s||o._rigView!==builtKey){
-    if(!o.body3d)o.body3d=buildBody3D(o.g,o.grade);
+    if(!o.body3d)o.body3d=buildBody3D(o.g,o.grade,o.form,o.cells);
     let p=uvToXY(o.u,o.v),hd=Math.random()*6.28;
     // 成長で作り直すときは、今いる場所と向きを引き継ぐ
     if(o._rig&&o._rigView===builtKey){const c=Rig.center(o._rig);p={x:c[0],y:c[1]};if(o._rig.headingDes!=null)hd=o._rig.headingDes;else if(o._rig.heading!=null)hd=o._rig.heading;}
@@ -1555,7 +1557,25 @@ function spawnOrg(u,v,pA,pB,ov){
   const mcP=pA&&pA.mc?pA:(pB&&pB.mc?pB:null);
   if(mcP&&typeof MultiScale!=='undefined'){o.mc=MultiScale.inherit(mcP.mc,g);o.multicell=o.mc.cells;}
   if(pA&&pA.prot>0)o.prot=pA.prot;   // ばら撒きの保護は子にも残り時間ごと引き継ぐ
+  // CellGenesis 由来の系統: 体形の遺伝子と細胞の配置を親から受け継ぐ（体形はまれに少し変異する）
+  const fP=pA&&(pA.form||pA.cells)?pA:(pB&&(pB.form||pB.cells)?pB:null);
+  if(fP){if(fP.form)o.form=fP.form.map(x=>Math.random()<.1?Math.max(0,Math.min(1,x+(Math.random()-.5)*.1)):x);o.cells=fP.cells;o.origin=fP.origin;o.lineName=fP.lineName;}
+  // CellGenesis から取り込んだ個体: シミュレーションで到達した進化段階・体形・細胞の配置・多細胞情報をそのまま持ち込む
+  if(ov&&ov._import){
+    if(ov._grade!=null&&ov._grade>o.grade){o.grade=ov._grade;Evo.constrain(o.g,o.grade);Evo.record(o,o.grade,simY);}
+    if(ov._form)o.form=Array.from(ov._form);if(ov._cells)o.cells=ov._cells;
+    if(ov._mc){o.mc=Object.assign({},ov._mc);o.multicell=o.mc.cells;}
+    o.origin='CellGenesis';o.lineName=ov._name||null;
+  }
   genMax=Math.max(genMax,o.gen);organisms.push(o);return o;
+}
+// 遺伝子の配列に、取り込み元の情報（段階・体形・細胞の配置など）を付け直す（変異で作り直した配列は情報を失うため）
+function withMeta(dst,src){if(src)['_import','_grade','_form','_cells','_mc','_name'].forEach(k=>{if(src[k]!=null)dst[k]=src[k];});return dst;}
+// お気に入りの記録 → spawnOrg に渡す遺伝子（CellGenesis 由来なら取り込み情報つき）
+function favGenome(f){const g=Genome.deserialize(f.g||[]);
+  if(f.source==='CellGenesis'){g._import=true;g._grade=f.grade;g._form=f.form;g._cells=f.cells;g._mc=f.mc;g._name=f.name;}
+  else if(f.grade!=null)g._grade=f.grade;
+  return g;
 }
 
 // 好適温と許容幅（摂氏）。耐熱 g[18] で高温へ、耐寒 g[19] で低温へ寄り、どちらも幅を広げる。
@@ -1655,6 +1675,10 @@ function simOrgs(dt){
     if(tc==='plant'){
       eg=photoE + chemoE + nu*.04 + mb*.03;
       NM[idx]=Math.max(0,NM[idx]-eg*dt*.1);MB[idx]=Math.max(0,MB[idx]-eg*dt*.06);
+      // 微生物ループ（Azam et al. 1983）: 光合成でつくった有機物の一部は溶けた有機物として周りへ出て、
+      // 従属栄養の細菌・原生生物（動物の祖先）の餌になる。以前は植物が微生物マットを減らすだけで、
+      // 従属栄養の系統が自力で続かず（補充されては絶える）、動物の進化が積み上がらなかった
+      MB[idx]=Math.min(1,MB[idx]+photoE*dt*.05);OM[idx]=Math.min(1,OM[idx]+photoE*dt*.03);
       photoBiomass+=photoE*dt;                        // → O2生成へ寄与（酸素革命）
     }
     else if(tc==='detritivore'){eg=mb*.15+fg*.12+or2*.08;MB[idx]=Math.max(0,MB[idx]-eg*dt*.2);FG[idx]=Math.max(0,FG[idx]-eg*dt*.15);}
@@ -1673,6 +1697,10 @@ function simOrgs(dt){
     }
     if(tc!=='carnivore'&&tc!=='omnivore'){o.mvU=o.mvV=0;}
     eg*=(1+o.g[6]*.25);                               // g[6] 走化性精度 → 採餌効率
+    // 感覚器は餌のある場所を見つけ、筋肉は自分で動いて餌をとる（カンブリア紀に眼が急速に進化した理由: Parker 2003）。
+    // 以前は感覚・筋肉は維持コストを増やすだけで採餌には効かず、草食の系統では選択で 0 近くまで減り、
+    // 段階4（筋肉が要る）・段階5（感覚が要る）で進化が止まっていた
+    if(tc!=='plant')eg*=1+o.g[7]*.2+(o.grade>=3?o.g[1]*.2:0);
     eg*=(1-vr*.3);
     {const th0=thermo(o.g),d0=(TM[idx]-th0.tP)/th0.tW;eg*=1-.6*(1-Math.exp(-d0*d0*.85));}   // 好適温から外れると酵素の働きが落ち、得られるエネルギーが減る
     // 密度依存: 同種が混み合うほど餌の取り分が減り、病気が広がる（種内競争＞種間競争 → 共存）
@@ -1707,9 +1735,17 @@ function simOrgs(dt){
     // 繁殖: 1回に使うエネルギーは有限。多産なら小さな子をたくさん、少産なら大きな子を少し（Smith & Fretwell 1974）
     const plan=Life.reproPlan(o.g,o.grade);
     if(o.stage==='adult'&&o.e>plan.threshold&&o.rt<=0&&kindRoom(o)){
-      if(o.st===0||o.grade<=2){
+      // 有性生殖の相手: 同じ界（動物どうし・植物どうし）で、進化段階の差が1以内の成体
+      //（以前は植物や微生物も相手に選び、エネルギーの少ない相手が産む側になって失敗したり、動物と植物の遺伝子が混ざったりした）
+      const findMate=()=>{let mate=null,md=.06;const pl=isPl(o);
+        organisms.forEach((o2,j)=>{if(j===oi||!o2.alive||o2.stage!=='adult'||isPl(o2)!==pl||Math.abs((o2.grade||0)-(o.grade||0))>1)return;const ok=o.st===1&&o2.st===1||(o.gt===0||o2.gt===0||(o.gt===1&&o2.gt===2)||(o.gt===2&&o2.gt===1));if(!ok)return;const du=o.u-o2.u,dv=o.v-o2.v,d=Math.sqrt(du*du+dv*dv);if(d<md){md=d;mate=o2;}});
+        return mate;};
+      const sexual=!(o.st===0||o.grade<=2);
+      const mate0=sexual?findMate():null;
+      // 単細胞〜群体（段階2まで）は分裂で殖える。海綿・刺胞動物型（段階3〜4）は相手がいなければ出芽・分裂で殖える
+      //（ヒドラ・イソギンチャク・海綿の無性生殖）。以前は段階3の最初の個体が相手を見つけられず、子を残せずに系統が絶えていた
+      if(!sexual||(!mate0&&o.grade<=4)){
         // 無性生殖 → Genome.mutate（分裂: 娘細胞は小さく生まれて育つ。植物は種子をまとめて落とす）
-        // 単細胞〜群体（進化段階2まで）は相手がいなくても分裂で殖える
         o.e-=plan.budget; o.rt=.4;
         const sd=Life.birthMode(o.g,o.grade)==='seed'?.03:Life.birthSpread(plan.n)*2;
         for(let k=0;k<plan.n;k++){
@@ -1720,8 +1756,7 @@ function simOrgs(dt){
         }
       } else {
         // 有性生殖 → Breeding.cross
-        let mate=null,md=.06;
-        organisms.forEach((o2,j)=>{if(j===oi||!o2.alive||o2.stage!=='adult')return;const ok=o.st===1&&o2.st===1||(o.gt===0||o2.gt===0||(o.gt===1&&o2.gt===2)||(o.gt===2&&o2.gt===1));if(!ok)return;const du=o.u-o2.u,dv=o.v-o2.v,d=Math.sqrt(du*du+dv*dv);if(d<md){md=d;mate=o2;}});
+        const mate=mate0;
         const bearer=mate&&(o.gt===1?o:mate);
         if(mate&&bearer.e>Life.reproPlan(bearer.g,bearer.grade).budget+.1){   // 産む側に繁殖予算がなければ見送る
           o.rt=o.gt===1?1.0:.25; mate.rt=.25;
@@ -2093,7 +2128,7 @@ const GENE_NAMES=['外皮','筋肉','装甲','接着','神経','神経維持','�
 // statusValue → LifeGfx.statusValue 委譲済み（後段ラッパーで定義）
 function nsStatusHTML(g,grade){
   const sv=statusValue(g), tr=traits(g);
-  const PLAN_NAMES={microbe:'微生物',worm:'蠕虫',arthropod:'節足動物',swimmer:'遊泳生物',predator:'捕食者',radialoid:'放射対称',plant:'植物型'};
+  const PLAN_NAMES=CreatureEngine.PLAN_NAMES;   // 体制（クラゲ・魚・カニ・カエル・トカゲ・鳥…）の名前
   const m=buildBody3D(g,grade);
   const bar=v=>{v=Math.max(0,Math.min(1,v));const n=Math.round(v*8);const col=v>0.65?'#5fa':v>0.35?'#fa5':'#567';return '<span style="color:'+col+'">'+'█'.repeat(n)+'</span><span style="color:#223">'+'░'.repeat(8-n)+'</span>';};
   const row=(label,v)=>'<div style="display:flex;justify-content:space-between;gap:4px"><span style="color:#778">'+label+'</span><span>'+bar(v)+'</span></div>';
@@ -2183,7 +2218,7 @@ function scatterGenes(g, count, world, col) {
   let placed = 0;
   for (const idx of sites) {
     const u = ((idx % N) + Math.random()) / N, v = Math.max(.01, Math.min(.99, (Math.floor(idx / N) + Math.random()) / N));
-    const ng = Genome.mutate(g, 0.03, 0.05); ng._grade = grade;
+    const ng = withMeta(Genome.mutate(g, 0.03, 0.05), g); ng._grade = grade;   // CellGenesis 由来の体形・細胞の配置も引き継ぐ
     const o = spawnOrg(u, v, null, null, ng);
     if (o) { placed++; o.e = Math.max(o.e, .9); o.prot = SC_PROTECT; o.age = Math.random() * .5 * traits(o.g).life * Life.lifeFactor(o.g);   /* 年齢をばらつかせる（全員が同時に寿命を迎えないように） */ if (col && col.orgs.length < 40) col.orgs.push(o); }
   }
@@ -2646,7 +2681,7 @@ function drawRegion2D(){
     const{sx,sy}=iso(wx,wy,gh);
     // v18: 卵・種子は小さな楕円で描く
     if(o.stage==='egg'){ctx.fillStyle=o.bmode==='seed'?'#7a5a32':'#efe6cf';ctx.beginPath();ctx.ellipse(sx,sy-2,2.2,3,0,0,Math.PI*2);ctx.fill();return;}
-    if(!o.body3d)o.body3d=buildBody3D(o.g,o.grade);
+    if(!o.body3d)o.body3d=buildBody3D(o.g,o.grade,o.form,o.cells);
     // v15d: 多細胞クラスター → 細胞数に応じたスケール拡大・単一3Dモデル（仕様1.7）
     const cellFactor = o.multicell ? Math.pow(o.multicell, 0.35) : 1; // 細胞数^0.35でスケール（急増防止）
     const isSel=o===selOrg, b3=o.body3d;
@@ -3454,7 +3489,7 @@ function drawRegion(){
   const ci=Math.floor(col.u*N)%N,cj=Math.floor(col.v*N)%N;
   document.getElementById('rv-info').innerHTML=col.name+' — 生命:'+live.length+' 🌿'+np+' 🦌'+nh+' 🦁'+nc+' 微生物:<span>'+(MB[cj*N+ci]*100).toFixed(0)+'%</span>';
 }
-const PLAN_NAMES_RIG={microbe:'微生物',seaweed:'海藻',grass:'草',plant:'植物',radialoid:'放射体',arthropod:'節足動物',swimmer:'遊泳者',predator:'捕食者',worm:'蠕虫'};
+const PLAN_NAMES_RIG=CreatureEngine.PLAN_NAMES;   // 体制の名前（CreatureEngine の ARCH と共通）
 function rigSummary(R){
   if(R.mode==='plant')return '固着（風で揺れる）';
   if(R.mode==='chain')return '体の波打ち＋異方性摩擦で前進';
@@ -3803,7 +3838,7 @@ document.getElementById('b-play').addEventListener('click',()=>{paused=false;doc
 document.getElementById('b-layer').addEventListener('click',()=>{layer=(layer+1)%5;terrainTextureDirty=true;document.getElementById('b-layer').textContent=['地形','温度','微生物','化学','酸素'][layer];});
 document.getElementById('b-reset').addEventListener('click',()=>{
   Evo.reset();Disturb.reset();Geo.reset();
-  simY=4.6e9;clkY=4600000000;clkF=0;futureY=0;realtimeMode=false;jumpSteps=0;ivT=0;document.getElementById('skip-ov').style.display='none';Milestones.reset();timeFrozen=false;possessed=null;paused=true;playerSpeed=SPD_VALS[4];organisms.length=0;colonies.length=0;selOrg=null;CP=200;genMax=0;orgId=0;colId=0;knownSp.length=0;pendingNS=null;newSp.length=0;colonyMode=false;focusCol=null;
+  simY=4.6e9;clkY=4600000000;clkF=0;futureY=0;realtimeMode=false;jumpSteps=0;ivT=0;document.getElementById('skip-ov').style.display='none';Milestones.reset();timeFrozen=false;possessed=null;paused=true;playerSpeed=SPD_VALS[4];{const _sl=document.getElementById("sl-spd");if(_sl){_sl.value=4;document.getElementById("sl-spd-lbl").textContent=SPD_LBLS[4];}}organisms.length=0;colonies.length=0;selOrg=null;CP=200;genMax=0;orgId=0;colId=0;knownSp.length=0;pendingNS=null;newSp.length=0;colonyMode=false;focusCol=null;
   MB.fill(0);VR.fill(0);FG.fill(0);OM.fill(0);PM.fill(0);
   O2=0;globalCO2=.95;globalCH4=.55;photoBiomass=0;photoProd=0;peakCluster=0;
   gameLog.length=0;for(const k in logStats)delete logStats[k];clusterTierFired={};
@@ -3876,10 +3911,15 @@ function jumpTick(){
   return true;
 }
 
-document.getElementById('sl-spd').addEventListener('input', e=>{
-  playerSpeed = SPD_VALS[+e.target.value];
-  document.getElementById('sl-spd-lbl').textContent = SPD_LBLS[+e.target.value];
-});
+function setSpeedIdx(i){
+  i=Math.max(0,Math.min(SPD_VALS.length-1,i|0));
+  playerSpeed=SPD_VALS[i];
+  const sl=document.getElementById('sl-spd');if(sl)sl.value=i;
+  document.getElementById('sl-spd-lbl').textContent=SPD_LBLS[i];
+  spdLimT=0;spdAch=-1;
+}
+document.getElementById('sl-spd').addEventListener('input', e=>{ setSpeedIdx(+e.target.value); });
+let spdLimT=0,spdAch=-1;   // setSpeedIdx が初期化する（main 側の「計算優先」の自動減速は、表示ごとの時間の速さに統合して外した）
 
 // sl-cap は廃止（HTML側も削除済み）。念のため存在チェック
 if(document.getElementById('sl-cap')){
@@ -4052,7 +4092,7 @@ function renderFavs(){
   html+='<div class="fi-sec">★ お気に入り ('+fv.length+(fv.length<favs.length?'/'+favs.length:'')+')</div>';
   if(!fv.length)html+='<div style="color:#444;font-size:9px;padding:4px 6px">'+(favs.length?'条件に合う種はありません':'新しい生命の「★保存」か、ミクロ視点で保存')+'</div>';
   html+=fv.map(f=>{const g=Genome.deserialize(f.g||[]);const warn=(g[16]*g[16]*5+g[22]*3)>3?' ⚠️高消費':'';
-    return line('f'+f.id,f.name,g,f.grade,'G'+(f.gen||0)+' '+(NAME_TN[f.trophic]||f.trophic||'')+(f.grade!=null?'・'+Evo.label(f.grade,g):'')+warn,
+    return line('f'+f.id,f.name,g,f.grade,(f.source==='CellGenesis'?'🧫 ':'')+'G'+(f.gen||0)+' '+(NAME_TN[f.trophic]||f.trophic||'')+(f.grade!=null?'・'+Evo.label(f.grade,g):'')+warn,
       '<button class="fib" data-act="det">詳細</button><button class="fib g" data-act="micro">🔬投入(10CP)</button><button class="fib r" data-act="del">🗑</button>','');}).join('');
   el.innerHTML=html;updFavTog();
 }
@@ -4060,7 +4100,7 @@ document.getElementById('fav-list').addEventListener('click',ev=>{
   const row=ev.target.closest('.fi');if(!row)return;
   const key=row.dataset.k,isNew=key[0]==='n',id=+key.slice(1);
   const e=isNew?newSp.find(x=>x.id===id):favs.find(x=>x.id===id);if(!e)return;
-  const g=isNew?e.g:Genome.deserialize(e.g||[]);
+  const g=isNew?e.g:favGenome(e);   // CellGenesis 由来なら体形・細胞の配置つき
   const btn=ev.target.closest('button');
   if(!btn){doScatter(g,e.grade,e.name,isNew?e.col:null);return;}
   const act=btn.dataset.act;
@@ -4077,6 +4117,14 @@ document.getElementById('fav-list').addEventListener('click',ev=>{
   }
 });
 
+// CellGenesis（別ページ）から送られた生命を、ゲームを開いたまま受け取る（同じ保存領域の変更通知）
+window.addEventListener('storage',e=>{
+  if(e.key!=='primordial_favs')return;
+  let nf;try{nf=JSON.parse(e.newValue||'[]');}catch(err){return;}
+  const known=new Set(favs.map(f=>f.id)),added=nf.filter(f=>!known.has(f.id));
+  favs=nf;renderFavs();
+  if(added.length){const a=added[added.length-1];flash((a.source==='CellGenesis'?'🧫 CellGenesis から生命が届きました\n':'★ お気に入りが追加されました\n')+a.name+'\n「お気に入り★」から投入できます');}
+});
 document.getElementById('fav-tog').addEventListener('click',()=>{if(document.getElementById('fav').classList.contains('open'))document.getElementById('fav').classList.remove('open');else openFavPanel();});
 document.getElementById('fav-x').addEventListener('click',()=>document.getElementById('fav').classList.remove('open'));
 document.getElementById('fav-exp').addEventListener('click',()=>{
@@ -4265,7 +4313,7 @@ function lifeHtml(o,row){
 function renderDetailStats(o) {
   const g = o.g, tr = traits(g), tc = trophic(g);
   const TNAMES={plant:'🌿植物',herbivore:'🦌草食',carnivore:'🦁肉食',omnivore:'◎雑食',detritivore:'🍂腐食'};
-  const PLAN_NAMES={microbe:'微生物',worm:'蠕虫',arthropod:'節足動物',swimmer:'遊泳生物',predator:'捕食者',radialoid:'放射対称生物',plant:'植物型'};
+  const PLAN_NAMES=CreatureEngine.PLAN_NAMES;
   const m = o.body3d || buildBody3D(g,o.grade);
   const ti=Math.floor(o.u*N)%N, tj=Math.floor(o.v*N)%N, idx=tj*N+ti;
   const chem = Terrain.chemistryAt(idx);
@@ -5123,7 +5171,7 @@ function loop(){
 // ゲームの24遺伝子個体は CreatureEngine 内部で padGenome() が34遺伝子へ決定論的に拡張する。
 if(typeof CreatureEngine!=='undefined'){
   // 見た目は進化段階で制限する（段階を渡さないプレビューは、世界で到達済みの最高段階で描く）
-  buildBody3D = (g,grade)=>Evo.build(g,grade!=null?grade:(g&&g._grade!=null?g._grade:Evo.world.max));
+  buildBody3D = (g,grade,form,cells)=>Evo.build(g,grade!=null?grade:(g&&g._grade!=null?g._grade:Evo.world.max),form||(g&&g._form),cells||(g&&g._cells));
   drawCreature3D = (m,sx,sy,scale,yaw,t,sel,org,cx)=>{ if(m) CreatureEngine.draw(m,sx,sy,scale,yaw||0,t||0,cx||ctx); };
   if(typeof LifeGfx==='object'&&LifeGfx){ try{ LifeGfx.build3D=(g)=>CreatureEngine.build(g); LifeGfx.complexity=(g)=>CreatureEngine.complexity(g); }catch(e){} }
 }

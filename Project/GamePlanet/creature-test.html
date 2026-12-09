@@ -81,13 +81,15 @@ th{color:var(--blue);font-weight:600}
 <!-- ===================== 3Dビューア ===================== -->
 <section id="tab-view">
   <div class="split">
-    <div class="stage" id="view-stage"><canvas id="view-canvas"></canvas><div class="hint">ドラッグ: 回転 / ホイール・ピンチ: ズーム</div></div>
+    <div class="stage" id="view-stage"><canvas id="view-canvas"></canvas><div id="v-labels" style="position:absolute;inset:0;pointer-events:none;font-size:11px"></div><div class="hint">ドラッグ: 回転 / ホイール・ピンチ: ズーム</div></div>
     <div class="side">
       <label>遺伝子プリセット</label>
       <select id="v-preset"></select>
       <div class="row"><button class="btn" id="v-random">ランダム遺伝子</button></div>
       <label>表示</label>
-      <div class="seg" id="v-mode"><button data-v="single" class="on">1体</button><button data-v="lineup">成長の並び（卵→成体）</button><button data-v="evo">進化の並び（微生物→祖先）</button></div>
+      <div class="seg" id="v-mode"><button data-v="single" class="on">1体</button><button data-v="lineup">成長の並び（卵→成体）</button><button data-v="evo">進化の並び（微生物→祖先）</button><button data-v="zoo">図鑑（全体制）</button></div>
+      <label>体制（アーキタイプ）</label>
+      <select id="v-arch"><option value="auto">自動（遺伝子・進化段階から）</option></select>
       <label>進化段階（Evolution.js）</label>
       <select id="v-grade"><option value="none">制限なし（遺伝子そのまま）</option></select>
       <label>成長段階</label>
@@ -144,6 +146,8 @@ th{color:var(--blue);font-weight:600}
 <script src="Evolution.js"></script>
 <script src="CreatureRender3D.js"></script>
 <script src="LifeCycle.js"></script>
+<script src="CellGenesis.js"></script>
+<script src="CellForm3D.js"></script>
 <script>
 'use strict';
 // ゲーム本体と同じく、LifeCycle.js は trophic/traits をグローバル関数として参照する
@@ -360,15 +364,17 @@ test('トレードオフがない仮想種は最大勢力になり、同じ餌�
 group('進化段階（Evolution.js）— 微生物から魚・トカゲ・ネズミの祖先へ');
 const EREF=()=>genome({0:.6,1:.75,2:.2,3:.8,4:.7,5:.6,7:.7,9:.7,10:.7,13:.05,14:.1,16:.6,17:.7,20:.3,22:.4});
 const evoModel=(g,k)=>Evo.build(Evo.constrain(Float32Array.from(g),k),k);
-const parts=m=>({legs:m.strokes.filter(x=>x.group==='leg').length,arms:m.strokes.filter(x=>x.group==='arm').length,fins:m.organs.filter(x=>x.type==='fin').length,eyes:m.organs.filter(x=>x.type==='eye').length});
+const parts=m=>({legs:m.strokes.filter(x=>x.group==='leg').length,arms:m.strokes.filter(x=>x.group==='arm'&&x.depth===1).length,fins:m.organs.filter(x=>x.type==='fin').length,eyes:m.organs.filter(x=>x.type==='eye').length});
 test('段階0〜2（原核生物・真核単細胞・群体）は微生物の姿',()=>{[0,1,2].forEach(k=>{const m=evoModel(EREF(),k);assert(m.plan==='microbe','段階'+k+': '+m.plan);});});
-test('段階3（海綿・平板動物型）は眼も肢もない多細胞の体',()=>{const m=evoModel(EREF(),3),p=parts(m);assert(m.plan!=='microbe'&&p.legs===0&&p.eyes===0,m.plan+' '+JSON.stringify(p));});
-test('段階4（刺胞動物型）は放射相称で触手がある',()=>{const m=evoModel(EREF(),4),p=parts(m);assert(m.plan==='radialoid'&&p.arms>=4&&p.eyes===0,m.plan+' '+JSON.stringify(p));});
+test('段階3（海綿・平板動物型）は眼も肢もない多細胞の体',()=>{const m=evoModel(EREF(),3),p=parts(m);assert(m.plan==='sponge'&&p.legs===0&&p.eyes===0,m.plan+' '+JSON.stringify(p));});
+test('段階4（刺胞動物）はクラゲ・イソギンチャク・サンゴのどれかで、眼がない',()=>{const m=evoModel(EREF(),4),p=parts(m);
+  assert(['jellyfish','anemone','coral'].includes(m.plan)&&p.eyes===0,m.plan+' '+JSON.stringify(p));
+  const j=evoModel(EREF(),4);assert(j.plan==='jellyfish'&&j.strokes.filter(x=>x.group==='cilia').length>=8&&j.organs.some(o=>o.type==='bell'),'泳ぐ系統はクラゲ（傘と触手）');});
 test('段階5（左右相称動物）は肢のない蠕虫',()=>{const m=evoModel(EREF(),5),p=parts(m);assert(m.plan==='worm'&&p.legs===0,m.plan+' '+JSON.stringify(p));});
-test('段階6（カンブリア爆発）は原始的な魚（ひれ・肢なし）、装甲の系統は節足動物',()=>{const f=evoModel(EREF(),6),a=evoModel(genome({0:.6,1:.75,2:.6,3:.8,4:.7,5:.6,7:.7,9:.7,10:.7,16:.5,17:.6}),6);
-  assert(f.plan==='swimmer'&&parts(f).legs===0&&parts(f).fins>0&&a.plan==='arthropod',f.plan+'/'+a.plan);});
-test('段階7（四肢動物の祖先）は2〜4本の肢を持ち、段階8（有羊膜類）は陸上の四足',()=>{const a=parts(evoModel(EREF(),7)),b=evoModel(EREF(),8),pb=parts(b);
-  assert(a.legs>=2&&a.legs<=4&&pb.legs===4&&pb.fins===0&&b.plan!=='swimmer',JSON.stringify({a,pb,plan:b.plan}));});
+test('段階6（カンブリア爆発）は魚（ひれ・肢なし）、装甲の系統はカニ・エビ（はさみ）',()=>{const f=evoModel(EREF(),6),a=evoModel(genome({0:.6,1:.75,2:.6,3:.8,4:.7,5:.6,7:.7,9:.7,10:.7,16:.5,17:.6}),6);
+  assert(f.plan==='fish'&&parts(f).legs===0&&parts(f).fins>0&&['crab','shrimp'].includes(a.plan)&&a.organs.some(o=>o.type==='pincer'),f.plan+'/'+a.plan);});
+test('段階7（四肢動物の祖先）はカエル・イモリ型の4本足、段階8（有羊膜類）はトカゲ型の陸上の四足',()=>{const a=evoModel(EREF(),7),pa=parts(a),b=evoModel(EREF(),8),pb=parts(b);
+  assert(['frog','salamander'].includes(a.plan)&&pa.legs===4&&b.plan==='lizard'&&pb.legs===4&&pb.fins===0,JSON.stringify({a:a.plan,pa,b:b.plan,pb}));});
 test('ランダムな遺伝子でも、その段階を超える姿にはならない（50個体×各段階）',()=>withRandom(()=>{
   for(let i=0;i<50;i++){const g=new Float32Array(24).map(()=>Math.random());if(trophic(g)==='plant')continue;
     for(let k=0;k<=8;k++){const m=evoModel(g,k),p=parts(m);
@@ -376,11 +382,30 @@ test('ランダムな遺伝子でも、その段階を超える姿にはなら�
       else assert(m.plan!=='microbe','段階'+k+'で微生物の姿');
       if(k<=5)assert(p.legs===0,'段階'+k+'で肢 '+p.legs);
       if(k<=4)assert(p.eyes===0,'段階'+k+'で眼 '+p.eyes);
-      if(k>=7&&k<=8)assert(p.legs<=4,'段階'+k+'で肢 '+p.legs);}}},seeded(77)));
+      if(k>=7&&k<=8&&!['insect','spider','crab','shrimp','scorpion','centipede'].includes(m.plan))assert(p.legs<=4,'段階'+k+'で肢 '+p.legs+'（'+m.plan+'）');}}},seeded(77)));
 test('遺伝子の上限: 原核生物は小さく（体格≤0.06）、制限なし（段階9）では変わらない',()=>{const g=genome({16:.9,4:.9,1:.9});const a=Evo.constrain(Float32Array.from(g),0),b=Evo.constrain(Float32Array.from(g),9);
   assert(a[16]<=.06+1e-6&&a[4]<=.2+1e-6&&b[16]===g[16]&&b[4]===g[4],JSON.stringify([a[16],a[4],b[16],g[16]]));});
+test('大気の酸素の上限は地球史に沿う（大酸化イベント前はほぼ0、退屈な10億年は約1%、新原生代に上昇）',()=>{
+  const c=Evo.o2Ceiling;assert(c(3.0e9)<.001&&Math.abs(c(1.5e9)-.01)<1e-9&&c(0.6e9)>c(0.8e9)&&c(0.5e9)>=.06&&c(0)>=.2,[c(3e9),c(1.5e9),c(0.8e9),c(0.6e9),c(0.5e9),c(0)].join(','));
+  // 段階4（酸素1.2%）は退屈な10億年（1%）には進めず、新原生代の酸化の後に進める
+  // （段階3の時期は酸素の条件ではなく、系統の時計の待ち年数 REQ[3].wait で決まる）
+  assert(Evo.REQ[4].o2>c(1.5e9)&&Evo.REQ[4].o2<=c(0.7e9)&&Evo.REQ[3].wait>=1e8,'段階3・4の条件');});
+test('到達した段階の特徴は失われない（動物は到達済みの段階の条件を遺伝子の下限として保つ）',()=>{
+  const g=genome({1:.05,4:.05,3:.1,9:.1,7:.05});Evo.constrain(g,6);
+  assert(g[1]>=.45&&g[4]>=.4&&g[3]>=.6&&g[9]>=.5&&g[7]>=.45,'下限が効かない: '+[1,4,3,9,7].map(k=>g[k].toFixed(2)).join(','));
+  for(let k=0;k<=9;k++){const h=Evo.constrain(genome({1:.05,4:.05,3:.1,9:.1,7:.05,5:.05,0:.05}),k),c=Evo.CAPS[k];for(const i in c)assert(h[i]<=c[i]+1e-6,'段階'+k+'の上限を超える g'+i);}
+  const p=genome({13:.95,1:.05});Evo.constrain(p,6);assert(p[1]<.1,'植物には下限を使わない');});
 test('次の段階の条件: 酸素が足りなければ進めない（左右相称動物には酸素2%）',()=>{const g=Evo.constrain(EREF(),4);
   assert(!Evo.canAdvance(4,g,{O2:.01})&&Evo.canAdvance(4,g,{O2:.03}));});
+test('植物↔動物に変わった系統は、もう一方の段階を持ち込まない（段階の飛び越しを防ぐ）',()=>{
+  const W=Evo.world,save=JSON.stringify(W);try{
+  W.max=4;W.first={0:{},1:{},2:{},3:{},4:{}};W.firstPlant={1:{},2:{},3:{},7:{}};
+  assert(Evo.crossGrade(7,true,false)===4,'陸上植物→動物: '+Evo.crossGrade(7,true,false));
+  assert(Evo.crossGrade(2,true,false)===2,'群体は共通: '+Evo.crossGrade(2,true,false));
+  assert(Evo.crossGrade(5,false,true)===3,'動物の段階5→植物は海藻(3): '+Evo.crossGrade(5,false,true));
+  assert(Evo.crossGrade(6,false,false)===6,'同じ系統なら変わらない');
+  W.max=1;assert(Evo.crossGrade(7,true,false)===2,'動物が単細胞までなら群体(2)まで: '+Evo.crossGrade(7,true,false));
+  }finally{const o=JSON.parse(save);Object.assign(W,o);}});
 test('四肢動物の祖先へは陸上植物が、有羊膜類へは陸にいることが必要',()=>{const g=Evo.constrain(EREF(),6),h=Evo.constrain(EREF(),7);
   assert(!Evo.canAdvance(6,g,{O2:.2,landPlants:false})&&Evo.canAdvance(6,g,{O2:.2,landPlants:true}),'6→7');
   assert(!Evo.canAdvance(7,h,{O2:.2,onLand:false})&&Evo.canAdvance(7,h,{O2:.2,onLand:true}),'7→8');});
@@ -407,13 +432,173 @@ test('進化段階による繁殖様式: 単細胞〜群体は分裂、有羊膜
 test('段階が上がるほどエネルギーの使い方がうまい（真核化の利得には酸素が要る）',()=>{
   assert(Evo.efficiency(1,0)===1&&Evo.efficiency(1,.05)>1.2&&Evo.efficiency(8,.2)>Evo.efficiency(4,.2));});
 
+group('生物の体制（アーキタイプ）— クラゲ・三葉虫・魚・イカ・昆虫・カエル・恐竜・鳥・クジラ・樹木・キノコ…');
+const ARCH_KEYS=Object.keys(CreatureEngine.ARCH);
+const rigOf=m=>Rig.create(m,{scale:1,x:0,y:0,heading:0,env:()=>({z:0,n:[0,0,1],water:null})});
+test('すべての体制（'+ARCH_KEYS.length+'種）が作れて、物理リグで1秒動かせる',()=>withRandom(()=>{const g=EREF();
+  ARCH_KEYS.forEach(k=>{const m=CreatureEngine.build(g,{arch:k});assert(m.plan===k,k+'→'+m.plan);const R=rigOf(m);Rig.setGoal(R,30,0);for(let i=0;i<30;i++)Rig.step(R,1/30);
+    assert(Rig.center(R).every(Number.isFinite),k+': 座標が数値でない');});},seeded(3)));
+test('歩かせても物理が発散しない（全体制×5種類の遺伝子、5秒）',()=>{const bad=[];
+  ['lizard','crab','fish','gazelle','wolf'].forEach(pk=>{const g=PRESETS[pk].g();
+    ARCH_KEYS.forEach(k=>{const R=rigOf(CreatureEngine.build(g,{arch:k}));Rig.setGoal(R,40,0);
+      for(let i=0;i<150;i++){Rig.step(R,1/30);const c=Rig.center(R);if(!c.every(Number.isFinite)||Math.hypot(c[0],c[1])>1000){bad.push(k+'/'+pk+'@'+i);break;}}});});
+  assert(!bad.length,bad.length+'件: '+bad.slice(0,8).join(' '));});
+test('脚を横に張り出す動物（トカゲ・ワニ・イモリ）も太ももを後ろへ回して歩き、10秒で目標の半分以上進む',()=>{const g=genome({17:.9,16:.45,10:.7,22:.15,4:.6,7:.7,1:0,2:.2,20:.1,0:.2});
+  ['lizard','crocodile','salamander','mammal'].forEach(k=>{const R=rigOf(CreatureEngine.build(g,{arch:k}));const G=Math.max(60,R.hipH*8);Rig.setGoal(R,G,0);
+    let minX=0;for(let i=0;i<300;i++){Rig.step(R,1/30);minX=Math.min(minX,Rig.center(R)[0]);}const c=Rig.center(R);
+    assert(c[0]>G*0.5&&minX>-G*0.1,k+' が目標へ進まない: x='+c[0].toFixed(1)+'（最小 '+minX.toFixed(1)+'）/ 目標 '+G.toFixed(0));});});
+test('三葉虫は陸では体重を支えられないが、水中（浮力）では歩ける',()=>{const g=PRESETS.crab.g();
+  const run=water=>{const R=Rig.create(CreatureEngine.build(g,{arch:'trilobite'}),{scale:1,x:0,y:0,heading:0,env:()=>({z:0,n:[0,0,1],water})});Rig.setGoal(R,60,0);for(let i=0;i<300;i++)Rig.step(R,1/30);return Rig.center(R)[0];};
+  const land=run(null),sea=run(100);assert(sea>30&&sea>land+20,'水中 '+sea.toFixed(1)+' / 陸上 '+land.toFixed(1));});
+test('動き方が体制に合う（固着・浮遊・這う・脚で歩く）',()=>{const g=EREF(),mode=k=>rigOf(CreatureEngine.build(g,{arch:k})).mode;
+  ['tree','palm','moss','grass','flower','cactus','fern','mushroom','anemone','coral','sponge'].forEach(k=>assert(mode(k)==='plant',k+' は固着: '+mode(k)));
+  assert(mode('jellyfish')==='float','クラゲは浮遊: '+mode('jellyfish'));
+  ['snake','snail','worm','eel','ray','squid','whale','fish'].forEach(k=>assert(mode(k)==='chain',k+' は這う: '+mode(k)));
+  ['octopus','starfish','crab','shrimp','trilobite','insect','butterfly','spider','scorpion','centipede','frog','lizard','turtle','crocodile','dinosaur','bird','mammal'].forEach(k=>assert(mode(k)==='legged',k+' は脚/腕で歩く: '+mode(k)));});
+test('脚の数: 昆虫・チョウ6・クモ・サソリ8・カニ8・エビ・三葉虫10・ムカデ20・鳥2・四足動物4・ヘビ・クジラ0、タコ8腕・ヒトデ5腕',()=>{const g=EREF(),P=k=>parts(CreatureEngine.build(g,{arch:k}));
+  const want={insect:6,butterfly:6,spider:8,scorpion:8,crab:8,shrimp:10,trilobite:10,centipede:20,bird:2,frog:4,lizard:4,turtle:4,crocodile:4,mammal:4,dinosaur:4,snake:0,whale:0,eel:0};
+  for(const k in want)assert(P(k).legs===want[k],k+' の脚 '+P(k).legs);
+  assert(P('octopus').arms===8&&P('starfish').arms===5,'腕 '+P('octopus').arms+'/'+P('starfish').arms);});
+test('体制ごとの特徴的な器官がある',()=>{const g=EREF(),has=(k,t)=>CreatureEngine.build(g,{arch:k}).organs.some(o=>o.type===t);
+  const want={snail:'shell',turtle:'carapace',bird:'beak',insect:'antenna',crab:'pincer',mushroom:'cap',jellyfish:'bell',tree:'foliage',flower:'flower',snake:'tongue',coral:'polyp',
+    trilobite:'antenna',shrimp:'antenna',scorpion:'pincer',centipede:'antenna',butterfly:'membrane',whale:'fin',eel:'fin',palm:'leaf',moss:'leaf'};
+  for(const k in want)assert(has(k,want[k]),k+' に '+want[k]+' がない');
+  const sc=CreatureEngine.build(g,{arch:'scorpion'});assert(sc.strokes.some(x=>x.group==='tail')&&sc.organs.some(o=>o.type==='spike'),'サソリに毒針の尾がない');
+  const sq=CreatureEngine.build(g,{arch:'squid'});assert(sq.strokes.filter(x=>x.group==='sqarm').length===10,'イカの腕が10本でない');
+  const dn=parts(CreatureEngine.build(g,{arch:'dinosaur'})),dr=rigOf(CreatureEngine.build(g,{arch:'dinosaur'}));
+  assert(dr.legs.filter(l=>!l.arm).length===2,'恐竜は後ろ脚の二足で立つ: 支持脚 '+dr.legs.length);
+  assert(has('bird','wing'),'鳥に翼がない');
+  const fr=CreatureEngine.build(g,{arch:'frog'});assert(!fr.strokes.some(x=>x.group==='tail'),'カエルに尾がある');});
+test('飛べるのは翼のある鳥・昆虫だけ',()=>{const fast=genome({17:.9,16:.3,4:.7,7:.7,2:.6,0:.6});
+  assert(CreatureEngine.build(fast,{arch:'bird'}).canFly&&CreatureEngine.build(fast,{arch:'insect'}).canFly&&CreatureEngine.build(fast,{arch:'butterfly'}).canFly,'速い鳥・昆虫・チョウが飛べない');
+  ['lizard','mammal','fish','frog','dinosaur','whale','scorpion'].forEach(k=>assert(!CreatureEngine.build(fast,{arch:k}).canFly,k+' が飛ぶ'));});
+test('遺伝子だけで（段階の制限なし）30種類以上の体制が現れる（ランダム3000個体）',()=>withRandom(()=>{const c={};
+  for(let i=0;i<3000;i++){const g=new Float32Array(24).map(()=>Math.random());c[CreatureEngine.build(g).plan]=1;}
+  const n=Object.keys(c).length;assert(n>=30,n+' 種類: '+Object.keys(c).join(','));},seeded(11)));
+test('進化段階で現れる体制が限られる（段階4: 刺胞動物、6: 海の動物、7: 両生類・昆虫・クモ、9: 鳥・哺乳類…）',()=>withRandom(()=>{
+  const ok={3:['sponge','mushroom','seaweed'],4:['jellyfish','anemone','coral','mushroom','seaweed'],5:['worm','mushroom','seaweed'],
+    6:['fish','shark','ray','eel','crab','shrimp','trilobite','snail','octopus','squid','starfish','mushroom','seaweed'],
+    7:['frog','salamander','insect','spider','scorpion','centipede','crab','shrimp','mushroom','grass','moss','fern','tree','seaweed'],
+    8:['lizard','insect','spider','scorpion','centipede','crab','shrimp','mushroom','grass','moss','fern','tree','seaweed']};
+  const seen={};
+  for(let i=0;i<300;i++){const g=new Float32Array(24).map(()=>Math.random());
+    for(const k in ok){const gk=Evo.constrain(Float32Array.from(g),+k),m=Evo.build(gk,+k);if(m.plan==='microbe')continue;
+      assert(ok[k].includes(m.plan),'段階'+k+'で '+m.plan);seen[k+m.plan]=1;}}
+  ['4jellyfish','6fish','6crab','6trilobite','6shrimp','7frog','7insect','7centipede','8lizard'].forEach(x=>assert(seen[x],x+' が一度も現れない'));
+  const nine={};for(let i=0;i<600;i++){const g=new Float32Array(24).map(()=>Math.random());nine[Evo.build(Evo.constrain(g,9),9).plan]=1;}
+  ['bird','mammal','snake','turtle','crocodile','flower','cactus','dinosaur','butterfly','palm'].forEach(x=>assert(nine[x],'段階9で '+x+' が現れない'));},seeded(13)));
+
+group('CellGenesis（細胞から生命へ）— 内部共生・多細胞化・分業・個体の誕生・ゲームへの取り込み');
+{
+const CG=CellGenesis,runTo=(w,key,max)=>{for(let i=0;i<max&&!w.firsts[key];i++)CG.step(w);return w.firsts[key];};
+// 遺伝子を指定した細胞を置くための小さな世界（捕食者なし・既存の細胞なし）
+const emptyWorld=o=>{const w=CG.create(Object.assign({seed:9,predators:0,initial:1},o||{}));w.cells=[];w.byId.clear();return w;};
+const gOf=over=>{const g=new Float32Array(24).fill(0.3);for(const k in over)g[k]=over[k];return g;};
+test('同じ乱数の種なら、同じ経過になる（再現できる）',()=>{const run=()=>{const w=CG.create({seed:7});for(let i=0;i<300;i++)CG.step(w);
+  return w.cells.length+':'+w.cells.reduce((a,c)=>a+c.x*3+c.y,0).toFixed(3);};assert(run()===run(),'結果が違う');});
+test('内部共生: 原核生物の世界で、好気性の細菌を取り込んだ細胞がミトコンドリアをもつ真核細胞になる。酸素がなければ起きない',()=>{
+  const w=CG.create({seed:2,start:'prokaryote'});const t=runTo(w,'euk',3000);assert(t!=null,'真核細胞が生まれない');
+  assert(w.cells.some(c=>c.euk&&c.mito),'ミトコンドリアをもつ細胞がいない');
+  const w0=CG.create({seed:2,start:'prokaryote',O2:0});for(let i=0;i<2000;i++)CG.step(w0);assert(!w0.firsts.euk&&!w0.cells.some(c=>c.mito),'酸素なしで真核化した');});
+test('クローン型の塊（分裂して離れない）は血縁度がほぼ1',()=>{const w=CG.create({seed:1,start:'eukaryote',settle:0.5});for(let i=0;i<600;i++)CG.step(w);
+  const B=CG.bodies(w).filter(b=>b.route==='clonal'&&b.n>=4);assert(B.length>0,'塊がない');
+  const r=B.reduce((a,b)=>a+b.r,0)/B.length;assert(r>=0.9,'平均血縁度 '+r.toFixed(2));});
+test('集合型: 飢えた細胞がシグナルで集まってくっつく。系統が混ざるので血縁度は1より低い',()=>{const w=emptyWorld({nutrient:0.1});
+  for(let i=0;i<24;i++){const c=CG._addCell(w,(i%6)*7-18,Math.floor(i/6)*7-10,gOf({3:0.8,6:0.9,17:0.4,8:0.6}),null);c.euk=1;c.mito=1;c.r=6.5;c.e=0;c.starve=40;}
+  w.N.fill(0);for(let i=0;i<40;i++){w.cells.forEach(c=>{c.e=0.01;c.starve=40;});CG.step(w);}
+  const B=CG.bodies(w).filter(b=>b.route==='aggregate');assert(B.length>0,'集合しない');const b=B.sort((a,c)=>c.n-a.n)[0];
+  assert(b.n>=4&&b.r<0.9,'n='+b.n+' 血縁度 '+b.r.toFixed(2));});
+test('分業と個体の誕生: 沈降選択の下で、大きく血縁度の高い塊が生殖細胞と体細胞に分かれ、「個体」として記録される',()=>{
+  const w=CG.create({seed:1,start:'eukaryote',settle:0.5});const t=runTo(w,'indiv',4000);assert(t!=null,'個体が生まれない');
+  const o=w.births.find(b=>b.kind==='individual');assert(o.mc.germSoma&&o.stats.types.germ>0,'生殖細胞がない: '+JSON.stringify(o.stats.types));
+  assert(Object.keys(o.stats.types).filter(k=>k!=='germ').length>=1&&o.mc.cells>=32&&o.stats.relatedness>=0.9,JSON.stringify(o.mc));});
+test('沈降選択は、培養が十分に増えるまでは細胞を捨てない（選んで移した直後に絶滅しない）',()=>{const w=emptyWorld({settle:0.8});
+  for(let i=0;i<60;i++){const c=CG._addCell(w,(i%10)*14-70,Math.floor(i/10)*14-40,gOf({}),null);c.e=0.5;}
+  w.t=149;CG.step(w);assert(w.stats.settled==null||w.stats.settled===0,'少ないのに捨てた: '+w.stats.settled);});
+test('捕食者は口より大きな塊を食べられない（群体化が捕食から身を守る: Boraas et al. 1998）',()=>{const w=emptyWorld();
+  const big=[];for(let i=0;i<30;i++){const a=i*2.4,r=Math.sqrt(i)*7;const c=CG._addCell(w,Math.cos(a)*r,Math.sin(a)*r,gOf({3:0.9}),null);c.euk=1;c.r=6.5;c.e=2;big.push(c);}
+  big.forEach((c,i)=>{if(i)CG.link(c,big[i-1]);if(i>2)CG.link(c,big[i-3]);});
+  const lone=CG._addCell(w,150,0,gOf({}),null);lone.euk=1;lone.r=6.5;lone.e=2;
+  w.preds.push({x:0,y:0,r:16,dir:0,cool:0});w.preds.push({x:150,y:20,r:16,dir:0,cool:0});
+  for(let i=0;i<60;i++){w.cells.forEach(c=>c.e=2);CG.step(w);}
+  assert(!w.cells.includes(lone),'単独の細胞が食べられない');assert(big.filter(c=>c.alive).length>=25,'大きな塊が食べられた: 残り '+big.filter(c=>c.alive).length);});
+test('ゲームへの書き出し: 遺伝子24・体形10（0〜1）・進化段階2〜5・正規化した細胞の配置・多細胞情報',()=>{
+  const w=CG.create({seed:1,start:'eukaryote',settle:0.5});runTo(w,'indiv',4000);const o=w.births.find(b=>b.kind==='individual');
+  assert(o.g.length===24&&o.g.every(v=>v>=0&&v<=1),'遺伝子');assert(o.form.length===10&&o.form.every(v=>v>=0&&v<=1),'体形');
+  assert(o.grade>=2&&o.grade<=5,'段階 '+o.grade);assert(o.cells.length===o.mc.cells&&o.cells.every(c=>Math.hypot(c[0],c[1])<=1.01&&c[2]>=0&&c[2]<CG.TYPES.length),'細胞の配置');
+  assert(o.source==='CellGenesis'&&typeof o.trophic==='string'&&o.mc.route==='clonal'&&typeof o.name==='string','メタ情報');});
+test('体形の測定: 細長い塊は体節数が多く、放射状の塊は放射度が高い',()=>{
+  const mk=pts=>{const w=emptyWorld();const cs=pts.map(p=>{const c=CG._addCell(w,p[0],p[1],gOf({}),null);c.euk=1;c.r=6.5;return c;});cs.forEach((c,i)=>{if(i)CG.link(c,cs[i-1]);});
+    const b=CG.bodies(w)[0];b.st.germSoma=true;return CG.toOrganism(b,w);};
+  const line=mk(Array.from({length:20},(_,i)=>[i*13-120,(i%2)*3]));
+  const star=mk([[0,0]].concat(...[0,1,2,3,4].map(k=>[1,2,3,4].map(j=>[Math.cos(k*1.2566)*j*13,Math.sin(k*1.2566)*j*13]))));
+  assert(line.stats.elong>3&&line.form[3]>star.form[3],'細長さ '+line.stats.elong+' 体節 '+line.form[3]+'/'+star.form[3]);
+  assert(star.stats.peaks>=4&&star.form[4]>line.form[4],'突起 '+star.stats.peaks+' 放射度 '+star.form[4]+'/'+line.form[4]);});
+test('GamePlanet 側: 細胞の配置どおりの体で描き（段階2〜5）、浮遊モードで動く。段階6以降は体形の遺伝子を受け継いだ体制になる',()=>{
+  const w=CG.create({seed:1,start:'eukaryote',settle:0.5});runTo(w,'indiv',4000);const o=w.births.find(b=>b.kind==='individual');
+  const m=Evo.build(Float32Array.from(o.g),o.grade,o.form,o.cells);
+  assert(m.plan==='cellbody'&&m.organs.filter(x=>x.type==='cell').length===o.cells.length,m.plan);
+  const R=Rig.create(m,{scale:1,x:0,y:0,heading:0,env:()=>({z:0,n:[0,0,1],water:null})});Rig.setGoal(R,30,0);for(let i=0;i<60;i++)Rig.step(R,1/30);
+  assert(R.mode==='float'&&Rig.center(R).every(Number.isFinite),R.mode);
+  const m6=Evo.build(Evo.constrain(Float32Array.from(o.g),6),6,o.form,o.cells);assert(m6.plan!=='cellbody','段階6でも細胞の塊のまま');
+  const f2=o.form.slice();f2[4]=0.95;const ph=Evo.phenotype(Float32Array.from(o.g),6,f2);assert(Math.abs(ph[28]-0.95)<1e-6,'体形の遺伝子が表現型に入らない');});
+}
+
+if(typeof CellForm3D!=='undefined'){
+group('CellGenesis 3D — たまたま集まった細胞の塊 → 物理で生き残った形 → 三角形 → なめらかな体');
+const F3=CellForm3D;
+const edgeStats=f=>{const E=new Map();for(let k=0;k<f.length;k+=3)for(let e=0;e<3;e++){const a=f[k+e],b=f[k+(e+1)%3],key=Math.min(a,b)+','+Math.max(a,b);E.set(key,(E.get(key)||0)+1);}
+  let open=0,bad=0;E.forEach(v=>{if(v===1)open++;else if(v>2)bad++;});return{open,bad,n:E.size};};
+test('偶然の集合: 細胞はすべて表面のどこかに接してくっつき（離れた細胞がない）、重ならない',()=>{
+  const w=F3.createWorld({seed:2,predators:0});
+  w.clumps.forEach(c=>{const cs=c.cells;cs.forEach((x,i)=>{const touch=cs.some((o,j)=>j!==i&&Math.hypot(o.p[0]-x.p[0],o.p[1]-x.p[1],o.p[2]-x.p[2])<(o.r+x.r)*1.2);
+    assert(cs.length===1||touch,'離れた細胞');cs.forEach((o,j)=>{if(j>i)assert(Math.hypot(o.p[0]-x.p[0],o.p[1]-x.p[1],o.p[2]-x.p[2])>(o.r+x.r)*0.85,'重なり');});});});});
+test('ドロネー分割: 各四面体の外接球の中に他の点がない（空球条件）',()=>{
+  const r=(s=>()=>(s=(s*16807)%2147483647)/2147483647)(7),P=Array.from({length:60},()=>[r()*10,r()*10,r()*10]);
+  const T=F3.delaunay(P);assert(T.length>60,'四面体 '+T.length);
+  T.forEach(t=>{P.forEach((p,i)=>{if(t.v.includes(i))return;const d=Math.hypot(p[0]-t.cc[0],p[1]-t.cc[1],p[2]-t.cc[2]);assert(d*d>=t.r2*(1-1e-6),'空球条件違反');});});});
+test('形づくり: 細胞 → 三角形 → なめらかな面は、穴のない閉じた面（どの辺もちょうど2枚の三角形が共有）',()=>{
+  const w=F3.createWorld({seed:4,predators:0});
+  w.clumps.slice(0,6).forEach(c=>{const M=F3.mesh(c.cells,{subdiv:1,iters:6});const e1=edgeStats(M.raw.f),e2=edgeStats(M.smooth.f);
+    assert(M.raw.f.length>=12&&e1.open===0&&e2.open===0,'開いた辺 '+e1.open+'/'+e2.open+' ('+c.cells.length+'細胞)');
+    assert(M.smooth.v.every(v=>v.every(Number.isFinite)),'NaN');});});
+test('なめらかにしても体の大きさは保たれる（Taubin 平滑化は縮まない）',()=>{
+  const w=F3.createWorld({seed:5,predators:0}),c=w.clumps.reduce((a,b)=>b.cells.length>a.cells.length?b:a);
+  const ctr=F3.centroid(c.cells),R=F3.radiusOf(c,ctr),M=F3.mesh(c.cells,{subdiv:1,iters:10});
+  let mx=0;M.smooth.v.forEach(v=>{mx=Math.max(mx,Math.hypot(v[0]-ctr[0],v[1]-ctr[1],v[2]-ctr[2]));});
+  assert(mx>R*0.75&&mx<R*1.1,'半径 '+mx.toFixed(2)+' / 細胞の塊 '+R.toFixed(2));});
+test('物理と選択: 塊は生き残って子を残し、形が受け継がれ、変化する（鏡像複製・繰り返しを含む）',()=>{
+  const w=F3.createWorld({seed:3});for(let i=0;i<6000;i++)F3.step(w);
+  assert(w.stats.born>20,'子 '+w.stats.born);assert(w.clumps.every(c=>c.cells.every(x=>x.p.every(Number.isFinite))),'NaN');
+  assert(Math.max(...w.clumps.map(c=>c.gen))>=3,'世代');assert(w.hall.length>0,'生き残った形の記録がない');
+  assert(w.firsts.mirror||w.firsts.repeat,'鏡像複製・繰り返しが起きない');});
+test('鞭毛は体を動かす: 片側に鞭毛がある塊は進み、鞭毛のない塊はほとんど動かない',()=>{
+  const mk=fl=>{const w=F3.createWorld({seed:1,predators:0,initial:0,food:0});const cells=[];
+    for(let i=0;i<5;i++)cells.push({p:[i*2,0,0],v:[0,0,0],t:fl&&i===0?'flagella':'stem',r:1});
+    if(fl)cells.push({p:[0,2,0],v:[0,0,0],t:'flagella',r:1});
+    const c=F3.newClump(w,cells,null);w.clumps=[c];c.e=50;
+    const c0=F3.centroid(c.cells);for(let i=0;i<300;i++)F3.step(w);const c1=F3.centroid(w.clumps[0].cells);return Math.hypot(c1[0]-c0[0],c1[1]-c0[1],c1[2]-c0[2]);};
+  const a=mk(true),b=mk(false);assert(a>3*b+1,'鞭毛あり '+a.toFixed(2)+' / なし '+b.toFixed(2));});
+test('ゲームへ: 3D の細胞の配置 [x,y,z,型,半径] は半径1に正規化され、段階6まではメッシュの体（浮遊）、段階7からは体制に変わる',()=>{
+  const w=F3.createWorld({seed:6});for(let i=0;i<3000;i++)F3.step(w);const c=w.clumps.reduce((a,b)=>b.cells.length>a.cells.length?b:a);
+  const o=F3.toOrganism(c,w);assert(o.cells.length===c.cells.length&&o.cells[0].length===5,'配置');
+  o.cells.forEach(a=>assert(Math.hypot(a[0],a[1],a[2])+a[4]<=1.001,'正規化'));
+  assert(o.grade>=3&&o.grade<=6,'段階 '+o.grade);
+  const m=Evo.build(Float32Array.from(o.g),Math.min(o.grade,6),o.form,o.cells);assert(m.plan==='cellmesh'&&m.mesh&&m.mesh.f.length>=36,m.plan);
+  const R=Rig.create(m,{scale:1,x:0,y:0,heading:0,env:()=>({z:0,n:[0,0,1],water:null})});Rig.setGoal(R,30,0);for(let i=0;i<60;i++)Rig.step(R,1/30);
+  assert(R.mode==='float'&&Rig.center(R).every(Number.isFinite),R.mode);
+  const mo=R.organs.find(x=>x.type==='mesh');assert(mo&&mo.a.t==='T','メッシュは胴に付く');
+  const m7=Evo.build(Evo.constrain(Float32Array.from(o.g),7),7,o.form,o.cells);assert(m7.plan!=='cellmesh','段階7でもメッシュのまま');
+  assert(F3.meshOf(o.cells)===F3.meshOf(o.cells),'同じ形のメッシュは使い回す');});
+}
+
 group('3D描画（CreatureRender3D.js / CreatureRig.js / CreatureEngine.js）');
 test('全プリセットで形態を生成し、物理リグを作って1秒動かせる',()=>{PRESET_KEYS.forEach(k=>{const m=CreatureEngine.build(PRESETS[k].g());
   const R=Rig.create(m,{scale:1,x:0,y:0,heading:0,env:()=>({z:0,n:[0,0,1],water:null})});Rig.setGoal(R,40,0);for(let i=0;i<30;i++)Rig.step(R,1/30);
   const c=Rig.center(R);assert(c.every(Number.isFinite),k+': 座標が数値でない');});});
-test('皮膚の種類が形質から決まる（水棲=湿った皮膚 / 装甲=甲板 / 中大型の陸生=毛皮）',()=>{if(!HAS3D)throw new Error('THREE が読み込めない');
+test('皮膚の種類が体制から決まる（魚=鱗 / カニ=甲板 / 哺乳類=毛皮）',()=>{if(!HAS3D)throw new Error('THREE が読み込めない');
   const kind=k=>Gfx3D.skinKind(Rig.create(CreatureEngine.build(PRESETS[k].g()),{scale:1,x:0,y:0,heading:0,env:()=>({z:0,n:[0,0,1],water:null})}));
-  assert(kind('fish')===0,'fish '+kind('fish'));assert(kind('crab')===0||kind('crab')===3,'crab '+kind('crab'));assert(kind('rhino')===3,'rhino '+kind('rhino'));assert(kind('gazelle')===2,'gazelle '+kind('gazelle'));});
+  assert(kind('fish')===1,'fish '+kind('fish'));assert(kind('crab')===3,'crab '+kind('crab'));assert(kind('rhino')===2,'rhino '+kind('rhino'));assert(kind('gazelle')===2,'gazelle '+kind('gazelle'));});
 test('全皮膚種類・卵・寒天卵・種子・幼体のシェーダーがエラーなく描画できる',()=>{if(!HAS3D)throw new Error('THREE が読み込めない');
   const errs=[],oe=console.error,ow=console.warn;console.error=(...a)=>{errs.push(a.join(' '));};console.warn=(...a)=>{if(/shader|program/i.test(a.join(' ')))errs.push(a.join(' '));};
   try{const cv=document.createElement('canvas');cv.width=320;cv.height=200;const r=new THREE.WebGLRenderer({canvas:cv});r.shadowMap.enabled=true;
@@ -422,6 +607,8 @@ test('全皮膚種類・卵・寒天卵・種子・幼体のシェーダーが�
     const layer=new Gfx3D.CreatureLayer(sc,4000);layer.begin();
     PRESET_KEYS.forEach((k,i)=>{const R=Rig.create(CreatureEngine.build(PRESETS[k].g()),{scale:.6,x:i*30-120,y:0,heading:0,env:()=>({z:0,n:[0,0,1],water:null})});
       [0,1,2,3,4].forEach(sk=>layer.add(R,{t:1,seed:.3,juv:.7,spots:1,skin:sk,crouch:sk===1,puff:sk===2}));});
+    Object.keys(CreatureEngine.ARCH).forEach((k,i)=>{const R=Rig.create(CreatureEngine.build(PRESETS.gazelle.g(),{arch:k}),{scale:.5,x:i*20-280,y:60,heading:0,env:()=>({z:0,n:[0,0,1],water:null})});
+      if(k==='bird')R.canFly=true;layer.add(R,{t:1.3,seed:.4});});
     const o=makeOrg(PRESETS.lizard.g(),'egg'),s=makeOrg(PRESETS.plant.g(),'egg');s.bmode='seed';
     layer.addEgg(o,[0,40,0],4,.9,1,false);layer.addEgg(o,[10,40,0],4,.5,1,true);layer.addEgg(s,[20,40,0],3,.8,1,false);
     layer.end();r.render(sc,cam);const gl=r.getContext();const e=gl.getError();
@@ -453,7 +640,7 @@ async function runTests(){
 // ================================================================
 // 3Dビューア
 // ================================================================
-const VW={grade:'none',ready:false,stage:'juv',mode:'single',act:'idle',env:'land',skin:'auto',preset:'gazelle',g:null,scale:1,prog:.15,
+const VW={arch:'auto',grade:'none',ready:false,stage:'juv',mode:'single',act:'idle',env:'land',skin:'auto',preset:'gazelle',g:null,scale:1,prog:.15,
   play:false,yaw:.7,pitch:.38,dist:0,subjects:[],t:0};
 let vr,vscene,vcam,vlayer,vground,vwater,vsun;
 function initViewer(){
@@ -481,7 +668,8 @@ const groundZ=()=>VW.env==='water'?-80:0;
 const envFn=()=>({z:groundZ(),n:[0,0,1],water:VW.env==='water'?0:null});
 // 表示する個体（1体 or 成長の並び）を作り直す
 function buildSubjects(){
-  const g=VW.g,gr=VW.grade==='none'?null:+VW.grade;VW.model=gr==null?CreatureEngine.build(g):Evo.build(g,gr);
+  const g=VW.g,gr=VW.grade==='none'?null:+VW.grade;
+  VW.model=VW.arch!=='auto'?CreatureEngine.build(g,{arch:VW.arch}):gr==null?CreatureEngine.build(g):Evo.build(g,gr);
   const mk=(stage,prog,x)=>{const o=makeOrg(g,stage==='egg'?'egg':stage,stage==='juv'?prog:1);if(stage==='egg'){o._prog=prog;}
     if(o.bmode==='seed'&&stage==='egg')o.bmode='seed';return{o,x,rig:null,rs:-1};};
   if(VW.mode==='lineup'){
@@ -491,6 +679,13 @@ function buildSubjects(){
     const R=Rig.create(VW.model,{scale:VW.scale,x:0,y:0,heading:0,env:envFn});const c=Rig.center(R);let e=4;
     R.renderStrokes.forEach(rs=>rs.nodes.forEach(n=>{const p=Rig.pointAt(R,n.a);e=Math.max(e,Math.hypot(p[0]-c[0],p[1]-c[1])+n.r);}));
     VW.adultExt=e;const gap=e*2.4;VW.subjects=list.map((a,i)=>mk(a[0],a[1],(i-(list.length-1)/2)*gap));
+  }else if(VW.mode==='zoo'){
+    // 図鑑: すべての体制を同じ遺伝子で作り、大きさをそろえて格子状に並べる
+    const keys=Object.keys(CreatureEngine.ARCH),cols=6,cell=60;VW.adultExt=cell*.5;
+    VW.subjects=keys.map((k,i)=>{const m=CreatureEngine.build(g,{arch:k});
+      const R=Rig.create(m,{scale:1,x:0,y:0,heading:0,env:envFn}),c=Rig.center(R);let e=2;
+      R.renderStrokes.forEach(rs=>rs.nodes.forEach(n=>{const p=Rig.pointAt(R,n.a);e=Math.max(e,Math.hypot(p[0]-c[0],p[1]-c[1],p[2]-c[2])+n.r);}));
+      const o=makeOrg(g,'adult',1);return{o,x:((i%cols)-(cols-1)/2)*cell,y:(Math.floor(i/cols)-(Math.ceil(keys.length/cols)-1)/2)*cell*1.1,rig:null,rs:-1,model:m,fixScale:Math.min(4,cell*.38/e),label:CreatureEngine.ARCH[k].name};});
   }else if(VW.mode==='evo'){
     // 進化の並び: 段階0（原核生物）〜8（有羊膜類）。段階の上限で遺伝子を抑えてから姿を作る
     const list=[];let e=6;
@@ -505,8 +700,8 @@ function buildSubjects(){
 }
 function subjectRig(s){
   const o=s.o;if(o.stage==='egg')return null;
-  const sc=VW.scale*Life.growScale(o);
-  if(!s.rig||s.rs!==sc){let x=s.x,y=0,hd=0;if(s.rig){const c=Rig.center(s.rig);x=c[0];y=c[1];hd=s.rig.headingDes||0;}
+  const sc=s.fixScale||VW.scale*Life.growScale(o);
+  if(!s.rig||s.rs!==sc){let x=s.x,y=s.y||0,hd=0;if(s.rig){const c=Rig.center(s.rig);x=c[0];y=c[1];hd=s.rig.headingDes||0;}
     s.rig=Rig.create(s.model||VW.model,{scale:sc,x,y,heading:hd,env:envFn,groundZ:()=>groundZ(),water:()=>VW.env==='water'?0:null,teleportDist:1e9});s.rs=sc;}
   return s.rig;
 }
@@ -530,7 +725,7 @@ function viewerFrame(dt){
     const R=subjectRig(s);
     const fast=VW.act==='flee',moving=VW.act==='walk'||fast;
     if(moving&&R.mode!=='plant'){const rad=Math.max(60,R.hipH*7),sp=fast?.6:.22,a=VW.t*sp+s.x*.01;Rig.setGoal(R,s.x+Math.cos(a)*rad,Math.sin(a)*rad);}
-    else Rig.setGoal(R,s.x,0);
+    else Rig.setGoal(R,s.x,s.y||0);
     R.vmax=Math.max(8,Rig.maxSpeed(R))*(fast?2.2:1);
     Rig.step(R,dt,8);
     const c=Rig.center(R),juv=o.stage==='juv'?Math.max(0,1-o.dev):0,hide=VW.act==='hide';
@@ -547,11 +742,18 @@ function viewerFrame(dt){
   if(n){cx/=n;cy/=n;cz/=n;}
   if(VW.mode==='lineup')ext=(VW.subjects.length-1)*0.5*VW.adultExt*2.4+VW.adultExt;
   if(VW.mode==='evo')ext=4*VW.adultExt*2.3+VW.adultExt;
+  if(VW.mode==='zoo'){ext=200;cx=0;cy=0;cz=0;}
   const target=ext*(VW.mode==='single'?3.0:VW.mode==='evo'?1.85:1.9);VW.dist=VW.dist?VW.dist+(target*(VW.zoom||1)-VW.dist)*Math.min(1,dt*3):target;
   const d=VW.dist;vcam.aspect=w/h;vcam.updateProjectionMatrix();
   vcam.position.set(cx+Math.sin(VW.yaw)*Math.cos(VW.pitch)*d,cz+Math.sin(VW.pitch)*d,-cy+Math.cos(VW.yaw)*Math.cos(VW.pitch)*d);vcam.lookAt(cx,cz,-cy);
   vsun.position.set(cx+300,cz+600,-cy+250);vsun.target.position.set(cx,cz,-cy);
   vr.render(vscene,vcam);
+  // 図鑑: 体制の名前を各個体の上に表示
+  const lb=document.getElementById('v-labels');
+  if(VW.mode==='zoo'){if(lb.childElementCount!==VW.subjects.length){lb.innerHTML=VW.subjects.map(x=>'<span style="position:absolute;transform:translate(-50%,-100%);color:#fff;background:rgba(0,0,0,.45);padding:0 4px;border-radius:3px;white-space:nowrap">'+x.label+'</span>').join('');}
+    VW.subjects.forEach((x,i)=>{const R=x.rig;if(!R)return;const c=Rig.center(R),v=new THREE.Vector3(c[0],c[2]+12,-c[1]).project(vcam),el=lb.children[i];
+      el.style.left=((v.x*.5+.5)*w)+'px';el.style.top=((-v.y*.5+.5)*h)+'px';el.style.display=v.z<1?'block':'none';});}
+  else if(lb.childElementCount)lb.innerHTML='';
   renderViewerInfo();
 }
 function bar(label,v,adult,fmt){const mx=Math.max(adult,1e-3)*1.15;return `<div class="bar"><span>${label}</span><i><em style="width:${Math.min(100,v/mx*100)}%"></em><s style="left:${Math.min(100,adult/mx*100)}%"></s></i><span>${fmt(v)} / ${fmt(adult)}</span></div>`;}
@@ -564,11 +766,12 @@ function renderViewerInfo(){
   const SK=['湿った皮膚','鱗','毛皮','甲板/キチン','樹皮'];
   const BM={seed:'🌰種子',fission:'🦠分裂',egg:'🥚卵生',live:'🤱胎生'};
   document.getElementById('v-info').innerHTML=`
-   <div>栄養: <b>${trophic(g)}</b>　形態: <b>${VW.model?CreatureEngine.PLAN_NAMES[VW.model.plan]||VW.model.plan:''}</b></div>
+   <div>栄養: <b>${trophic(g)}</b>　体制: <b>${VW.model?CreatureEngine.PLAN_NAMES[VW.model.plan]||VW.model.plan:''}</b>${VW.model&&VW.model.canFly?' ✈':''}</div>
    <div>繁殖: <b>${BM[Life.birthMode(g)]}</b>　成熟まで: <b>${Life.devTime(g).toFixed(1)}秒</b></div>
    <div>段階: <b>${Life.stageLabel(o)}</b> ${o.stage==='juv'?'成熟'+Math.round(o.dev*100)+'%':o.stage==='egg'?'発生'+Math.round((o._prog||0)*100)+'%':''}　体格×<b>${Life.growScale(o).toFixed(2)}</b></div>
    <div>戦略: <b>${Life.STRAT_JP[Life.chooseStrategy(o)]}</b>（成体: ${Life.STRAT_JP[Life.chooseStrategy(ad)]}）</div>
    <div>皮膚: <b>${typeof sk==='number'?sk+' '+SK[sk]:sk}</b></div>
+   ${VW.mode==='zoo'?'<div style="margin-top:4px">図鑑（左上→右下）: '+Object.values(CreatureEngine.ARCH).map(a=>a.name).join('・')+'</div>':''}
    ${VW.mode==='evo'?'<div style="margin-top:4px">進化の並び（左→右）: '+Evo.GRADES.slice(0,9).map((G,k)=>k+' '+G.name).join(' → ')+'</div>':VW.grade!=='none'?'<div>進化段階: <b>'+Evo.label(+VW.grade,g)+'</b><br><span style="color:var(--dim)">次の条件: '+(Evo.nextReqText(+VW.grade,g)||'—')+'</span></div>':''}
    <div style="margin-top:6px;color:var(--dim);font-size:11px">現在値 / 成体値（黄線）${VW.mode==='lineup'?' — 2体目（生まれたて）の値':''}</div>
    ${bar('💨逃げ足',Life.fleePow(o),Life.fleePow(ad),f)}${bar('⚔戦闘力',Life.attackPow(o),Life.attackPow(ad),f)}
@@ -590,6 +793,8 @@ function setupViewer(){
   seg('v-stage','stage',()=>{VW.play=false;updPlay();VW.prog=VW.stage==='adult'?1:VW.stage==='egg'?.3:.15;reset();});
   seg('v-act','act');seg('v-env','env',()=>VW.subjects.forEach(s=>s.rig=null));
   document.getElementById('v-skin').onchange=e=>VW.skin=e.target.value;
+  const as=document.getElementById('v-arch');Object.keys(CreatureEngine.ARCH).forEach(k=>{const op=document.createElement('option');op.value=k;op.textContent=CreatureEngine.ARCH[k].name;as.appendChild(op);});
+  as.onchange=()=>{VW.arch=as.value;VW.play=false;updPlay();reset();};
   const gs=document.getElementById('v-grade');Evo.GRADES.forEach((G,k)=>{const op=document.createElement('option');op.value=k;op.textContent=k+' '+G.name;gs.appendChild(op);});
   gs.onchange=()=>{VW.grade=gs.value;VW.play=false;updPlay();reset();};
   const prog=document.getElementById('v-prog');prog.oninput=()=>{VW.play=false;updPlay();const v=+prog.value;VW.prog=v;

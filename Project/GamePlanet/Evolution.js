@@ -9,7 +9,8 @@
  *     そのうえで繁殖のたびに小さな確率で革新が起きる（主要な進化的移行: Maynard Smith & Szathmáry 1995）
  *   ・段階ごとに遺伝子の上限（体の大きさ・神経・筋肉・装甲…）があり、上限を超える形質は生まれない
  *     → その段階に達するまで魚・トカゲ・ネズミのような生物は現れない
- *   ・見た目（形態）も段階で制限する。CreatureEngine に渡す遺伝子を段階に合わせて調整する（phenotype）
+ *   ・見た目（形態）も段階で制限する。微生物・植物の遺伝子を段階に合わせて調整し（phenotype）、
+ *     動物の体制（クラゲ・魚・カニ・カエル・トカゲ・鳥…）は段階を渡して CreatureEngine が選ぶ
  *
  * 依存（呼び出し時に参照）: CreatureEngine（形態生成）、trophic(g)（植物かどうかの判定）
  * 公開: Evo.GRADES / Evo.world / assign / canAdvance / constrain / phenotype / build / label / colonyCells / onAdvance
@@ -54,15 +55,16 @@ const REQ=[
 // 植物の系統: 0→1→2→3（海藻）→7（陸上植物）。陸上化にはオゾン層（酸素）と陸に接していることが要る
 const PLANT_LAND={wait:8e8,o2:.04,txt:'酸素 ≥ 4%（オゾン層が紫外線を遮る）・陸に接している',gene:g=>true,onLand:true};
 
-// ---- 段階ごとの遺伝子の上限（実際の遺伝子に適用。次の段階の条件より少し上に置き、進化の余地を残す） ----
+// ---- 段階ごとの遺伝子の上限（実際の遺伝子に適用。次の段階の条件より 0.15 以上上に置き、進化の余地を残す。
+//      以前は条件のすぐ上（差0.05）で、遺伝子がその狭い帯に入らないと次へ進めず、進化が止まりやすかった） ----
 // 16:体格 4:神経 7:感覚 1:筋肉 2:装甲 22:攻撃 17:運動
 const CAPS=[
   {16:.06,4:.2,7:.3,1:.3,2:.3,22:.5},
   {16:.12,4:.3,7:.4,1:.4,2:.35},
   {16:.18,4:.3,7:.4,1:.45,2:.35},
-  {16:.35,4:.35,7:.45,1:.5,2:.4},
-  {16:.45,4:.45,7:.5,1:.5,2:.4},
-  {16:.5,4:.55,7:.5,1:.65,2:.4},
+  {16:.35,4:.45,7:.45,1:.5,2:.4},
+  {16:.45,4:.55,7:.5,1:.6,2:.4},
+  {16:.5,4:.55,7:.6,1:.65,2:.4},
   {16:.6,4:.65,7:.7,1:.7,2:.7},
   {16:.7,4:.7,7:.75,1:.8},
   {16:.75,4:.75,7:.8,1:.85},
@@ -89,9 +91,28 @@ function toward(g,grade){const r=reqFor(grade,g);if(!r||!r.need)return g;
   for(const k in r.need){const t=r.need[k];if(t>0){if(g[k]<t)g[k]=Math.min(t+.02,g[k]+.1);}else if(g[k]>-t)g[k]=Math.max(-t-.02,g[k]-.1);}
   return g;}
 function waitFor(grade,g){const r=reqFor(grade,g);return r?r.wait:Infinity;}
-// 遺伝子を段階の上限に収める（その場で書き換える）
-function constrain(g,grade){const c=CAPS[Math.max(0,Math.min(MAXG,grade|0))];for(const k in c)if(g[k]>c[k])g[k]=c[k];return g;}
+// 到達した段階の特徴は失われない（体制の固定）: 動物の系統は、到達済みの段階の条件を遺伝子の下限として保つ。
+// 以前は段階に上がった後、維持コストのかかる遺伝子（神経・筋肉・接着など）が選択で下がり、
+// 段階4の系統が神経0.2・筋肉0.2まで落ちて、次の段階（神経0.4・筋肉0.45）へ進めなくなっていた
+const FLOORS=[{},{},{3:.5},{3:.6,9:.5},{4:.3},{1:.45,4:.4},{7:.45},{1:.55},{0:.35},{5:.5}];
+// 遺伝子を段階の上限に収め、動物は到達済みの段階の下限を保つ（その場で書き換える）
+function constrain(g,grade){const gr=Math.max(0,Math.min(MAXG,grade|0)),c=CAPS[gr];for(const k in c)if(g[k]>c[k])g[k]=c[k];
+  // 下限は条件よりわずかに上に置く（遺伝子は Float32 なので、0.45 がちょうどだと 0.4499… になり条件を割る）
+  if(!isPlant(g))for(let k=1;k<=gr;k++){const f=FLOORS[k];for(const i in f)if(g[i]<f[i]+1e-4)g[i]=Math.min(f[i]+1e-4,c[i]!=null?c[i]:1);}
+  return g;}
 
+// 大気の酸素の上限（地球史）: 光合成が始まっても、酸素は海の鉄・火山ガスなどの吸収源に消費され、長く低いままだった。
+//   大酸化イベント（約24億年前）までほぼ0、その後「退屈な10億年」は現在の数%程度、
+//   新原生代（約8〜5.4億年前）に上昇して現在の値に近づいた（Lyons, Reinhard & Planavsky 2014 Nature 506:307）。
+// 以前は光合成の量だけで増えたため、25億年前に左右相称動物（酸素2%が条件）が現れるなど、進化が地球史より大きく早かった。
+// 未来（simY<0）は上限なし
+function o2Ceiling(sy){
+  if(sy<=0)return 1;
+  const P=[[2.45e9,.0005],[2.4e9,.01],[0.8e9,.01],[0.635e9,.02],[0.54e9,.06],[0.4e9,.15],[0.3e9,.3]];
+  if(sy>=P[0][0])return P[0][1];
+  for(let i=1;i<P.length;i++)if(sy>=P[i][0]){const [y0,v0]=P[i-1],[y1,v1]=P[i];return v0+(v1-v0)*(y0-sy)/(y0-y1);}
+  return .3;
+}
 // ---- 世界の記録（各段階に最初に到達した時刻と系統） ----
 // first: 動物（と微生物）の系統が各段階に最初に到達した記録、firstPlant: 植物の系統の記録
 // prog: 新しい段階への進み具合（0〜1）。a: 動物と微生物、p: 植物
@@ -109,21 +130,32 @@ function reset(){world.max=0;world.first={};world.firstPlant={};world.landPlants
 // ただし誕生で進めるのは、その界ですでに誰かが達した段階まで。誰も達していない段階は、暦の年数で進む「系統の時計」
 // （GamePlanet.html の simOrgs）が開く。誕生の回数は再生速度で変わるので、誕生だけに任せると進化の時期が速度で変わる
 // parent がない場合は given（散布・移住で運ばれた系統の段階）か 0（自然発生）
+// 突然変異で植物 ↔ 動物（栄養のとり方）が入れ替わった系統は、もう一方の系統の段階をそのまま持ち込まない。
+// 以前は陸上植物（段階7）の子が動物になると、動物の段階5・6を飛ばして段階7の動物になっていた。
+//   植物 → 動物: 動物の世界で到達済みの段階（world.max）まで。単細胞〜群体（0〜2）は共通なのでそこまでは保つ
+//   動物 → 植物: 植物の系統で到達済みの段階まで（同様に 0〜2 は保つ）
+function crossGrade(grade,fromPlant,toPlant){
+  if(fromPlant===toPlant)return grade;
+  const reached=toPlant?Math.max(-1,...Object.keys(world.firstPlant).map(Number)):world.max;
+  const g=Math.min(grade,Math.max(reached,Math.min(grade,2)));
+  // 植物の系統がとる段階は 0,1,2,3,7,9 だけ（海藻→陸上植物→多様化）。その間の値は下の段階へ丸める
+  return toPlant?PLANT_GRADES.filter(v=>v<=g).pop():g;
+}
+const PLANT_GRADES=[0,1,2,3,7,9];
 function assign(o,parent,env,given){
-  let grade=parent&&parent.grade!=null?parent.grade:(given!=null?Math.min(given,isPlant(o.g)?Math.max(world.max,7):world.max):0);
+  let grade=parent&&parent.grade!=null?crossGrade(parent.grade,isPlant(parent.g),isPlant(o.g)):(given!=null?Math.min(given,isPlant(o.g)?Math.max(world.max,7):world.max):0);
+  if(isPlant(o.g))grade=PLANT_GRADES.filter(v=>v<=grade).pop();   // 植物の系統がとる段階に丸める（拠点間の伝播で動物の段階が渡る場合など）
   if(parent&&Math.random()<(env.pAdv!=null?env.pAdv:.1)&&!isNovel(grade,o.g)&&canAdvance(grade,o.g,env))grade=nextGrade(grade,o.g);
-  constrain(o.g,grade);
-  // 植物が取れる段階は 0〜3（海藻まで）・7（陸上植物）・9。運ばれてきた系統の遺伝子が変異で別の界になっていたら、その界で取れる段階に直す
-  if(isPlant(o.g)){if(grade>3&&grade<7)grade=3;else if(grade===8)grade=7;}
-  else if(!parent&&grade>world.max)grade=world.max;
   o.grade=grade;constrain(o.g,grade);record(o,grade,env.simY);
   return grade;
 }
 
 // ---- 見た目: 段階に合わせて CreatureEngine に渡す遺伝子（34遺伝子）を調整する ----
 const lo=(n,k,v)=>{if(n[k]>v)n[k]=v;},hi=(n,k,v)=>{if(n[k]<v)n[k]=v;};
-function phenotype(g,grade){
+// form: 体形の遺伝子（24〜33。CellGenesis で生まれた系統は、細胞の塊の形から測った値を受け継ぐ）
+function phenotype(g,grade,form){
   const n=Float32Array.from(CreatureEngine.padGenome(g));
+  if(form&&form.length>=10)for(let k=0;k<10;k++)n[24+k]=c01(+form[k]);
   if(grade==null)return n;
   // 多細胞の動物（段階3以上）は、遺伝子上は小さくても微生物の姿にはしない
   if(grade>=3&&!isPlant(g))hi(n,16,.32);
@@ -134,26 +166,19 @@ function phenotype(g,grade){
     return n;
   }
   if(grade<=2){lo(n,16,grade===0?.05:.1);n[27]=0;lo(n,1,.25);lo(n,20,.4);return n;}     // 単細胞（群体は描画側で複数並べる）
-  // ここから動物の体
-  n[30]=0;n[31]=0;                                                   // 角は有羊膜類まで出さない
-  if(grade===3){                                                     // 海綿・平板動物型: 眼も口も肢もない柔らかい体
-    n[16]=Math.max(.32,Math.min(n[16],.4));n[24]=0;n[28]=.15;lo(n,4,.15);lo(n,7,.15);lo(n,22,.1);lo(n,2,.1);lo(n,17,.25);n[20]=.3;n[27]=.1;lo(n,1,.3);
-  }else if(grade===4){                                               // 刺胞動物型: 放射相称・触手・神経網（眼なし）
-    hi(n,16,.3);n[28]=.75;n[29]=.3+n[29]*.4;n[24]=0;lo(n,4,.2);lo(n,7,.2);lo(n,22,.2);lo(n,2,.2);n[20]=.3;
-  }else if(grade===5){                                               // 左右相称の蠕虫
-    hi(n,16,.3);lo(n,28,.1);n[24]=0;lo(n,22,.3);lo(n,2,.25);n[20]=.3;
-  }else if(grade===6){                                               // カンブリア紀: 節足動物 または 顎のない原始的な魚
-    hi(n,16,.3);lo(n,28,.1);
-    if(g[2]>=.35){n[24]=Math.max(.65,n[24]);hi(n,0,.3);hi(n,2,.5);lo(n,16,.5);hi(n,20,.8);}   // 外骨格の体（小型・装甲）
-    else{n[24]=0;hi(n,20,.85);lo(n,22,.35);}
-  }else if(grade===7){                                               // 肉鰭類〜初期四肢動物: 4本の太い肢と水辺の体
-    hi(n,16,.35);lo(n,28,.1);n[24]=Math.max(.3,Math.min(n[24],.4));n[20]=.62;lo(n,17,.55);lo(n,4,.6);lo(n,7,.5);lo(n,22,.6);hi(n,0,.5);if(n[16]<=.5)lo(n,2,.45);   // 内骨格の動物。小型で重装甲だと外骨格（節足動物型）の体になるので抑える
-  }else{                                                             // 有羊膜類: 陸上の四足、鱗のある皮膚、羽毛・体毛はまだない
-    hi(n,16,.35);lo(n,28,.1);n[24]=Math.max(.3,Math.min(n[24],.45));lo(n,20,.3);lo(n,17,.6);lo(n,4,.65);hi(n,0,.55);if(n[16]<=.5)lo(n,2,.45);   // 内骨格の動物。小型で重装甲だと外骨格（節足動物型）の体になるので抑える
-  }
+  // ここから動物の体。体制（クラゲ・魚・カニ・カエル・トカゲ…）は CreatureEngine が段階に応じて選ぶ
+  n[30]=0;n[31]=0;                                                   // 角は多様化（段階9）まで出さない
   return n;
 }
-function build(g,grade){const m=CreatureEngine.build(phenotype(g,grade));m.grade=grade;return m;}
+// cells: CellGenesis で生まれた系統の細胞の配置。単純な多細胞体のあいだ（段階2〜5）は、その細胞の塊の姿で描く
+function build(g,grade,form,cells){
+  let m;
+  // 3D の細胞の配置 [x,y,z,型,半径]（CellGenesis 3D で生き残った形）は、カンブリア爆発（段階6）までその形のまま描く
+  const c3=cells&&cells.length>=1&&cells[0]&&cells[0].length>=5;
+  if(c3&&grade!=null&&grade>=2&&grade<=6&&typeof CellForm3D!=='undefined')m=CellForm3D.buildModel(phenotype(g,grade,form),cells);
+  else if(!c3&&cells&&cells.length>=2&&grade!=null&&grade>=2&&grade<=5)m=CreatureEngine.buildFromCells(phenotype(g,grade,form),cells);
+  if(!m)m=CreatureEngine.build(phenotype(g,grade,form),{grade:grade==null?null:Math.min(grade,MAXG)});
+  m.grade=grade;return m;}
 // 段階が上がるほどエネルギーの使い方がうまくなる（餌から得るエネルギーの倍率）
 //   真核化: ミトコンドリアで遺伝子あたりのエネルギーが桁違いに増えた（Lane & Martin 2010）。好気呼吸なので酸素が要る
 //   多細胞化以降: 分業・大きな体・効率のよい採餌（Grosberg & Strathmann 2007）
@@ -164,6 +189,6 @@ function label(grade,g){const G=GRADES[Math.max(0,Math.min(MAXG,grade|0))];retur
 // 次の段階の条件の説明（パネル表示用）
 function nextReqText(grade,g){const r=reqFor(grade,g);return r?r.txt:'';}
 
-const api={isNovel,waitFor,toward,efficiency,GRADES,MAXG,REQ,CAPS,world,onAdvance:null,assign,canAdvance,constrain,nextGrade,phenotype,build,colonyCells,label,nextReqText,reset,record};
+const api={isNovel,waitFor,toward,o2Ceiling,FLOORS,crossGrade,efficiency,GRADES,MAXG,REQ,CAPS,world,onAdvance:null,assign,canAdvance,constrain,nextGrade,phenotype,build,colonyCells,label,nextReqText,reset,record};
 return api;
 })();
