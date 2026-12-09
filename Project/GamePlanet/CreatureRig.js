@@ -147,7 +147,8 @@ function buildRigid(R,body,supLegs,arms){
   if(head)R.tb.pts.push({l:sub(head.p,c),r:head.size*0.8});
   const T=l=>({t:'T',l});
   const P=i=>({t:'P',i});
-  const addParticle=(pt,kind,extra)=>{const m=RHO*Math.PI*pt.r*pt.r*pt.r*2.2;
+  // 尾は先細りで筋肉の少ない組織なので、同じ太さの胴より軽い（トカゲの尾は体重のおよそ2割）
+  const addParticle=(pt,kind,extra)=>{const m=RHO*Math.PI*pt.r*pt.r*pt.r*2.2*(kind==='tail'?0.3:1);
     R.particles.push(Object.assign({x:pt.p.slice(),px:pt.p.slice(),v:[0,0,0],r:pt.r,m,w:1/m,kind,rest:pt.p.slice(),contact:false},extra||{}));
     return R.particles.length-1;};
   const muscle=0.3+R.g[1]*0.7;
@@ -462,13 +463,45 @@ function substep(R,h){
     const dq=qmul([0,tb.w[0],tb.w[1],tb.w[2]],tb.q);
     tb.q=qnormalize([tb.q[0]+0.5*h*dq[0],tb.q[1]+0.5*h*dq[1],tb.q[2]+0.5*h*dq[2],tb.q[3]+0.5*h*dq[3]]);
   }
+  // ---- 脚の振り角（横に張り出した脚） ----
+  // トカゲ・ワニ・イモリは、太もも（上腕）を水平に後ろへ回して体を前へ運ぶ（大腿の後引: Ashley-Ross 1994; Reilly & Elias 1998）。
+  // 着地した瞬間の振り角（足が前に出ている角度）から、接地しているあいだに左右対称の後ろ側の角度まで、
+  // 姿勢ばねの目標を回す（筋肉が太ももを後ろへ引く）。立ち止まっているときは着地角がほぼ0なので進まない。
+  // 足が股関節のほぼ真下にある脚（哺乳類・鳥）には使わない（脚を振り子のように使って歩く）。
+  if(tb){const Tst=R.freq?(R.duty||0.7)/R.freq:0.5;R.legs.forEach(l=>{
+    if(l.arm||!l.chainLen){l.sweep=0;return;}
+    const dR0=l.footL[0]-l.hipL[0],dR1=l.footL[1]-l.hipL[1];
+    l.lateral=Math.hypot(dR0,dR1)/l.chainLen;
+    if(l.lateral<0.4){l.sweep=0;return;}
+    if(l.planted){
+      if(!l.wasPlanted){const fL=qinvrot(tb.q,sub(R.particles[l.foot].x,add(tb.x,qrot(tb.q,l.hipL))));
+        let a=Math.atan2(fL[1],fL[0])-Math.atan2(dR1,dR0);l.touchA=clamp(Math.atan2(Math.sin(a),Math.cos(a)),-0.9,0.9);l.stT=0;
+        // 引く向き: 足先を「進みたい向きの反対側」へ回す向き（左脚と右脚で逆）。引く量は歩幅から
+        const vd=qinvrot(tb.q,R.vDes),sp=Math.hypot(vd[0],vd[1]),rr=Math.hypot(dR0,dR1);
+        const sb=sp>1e-3?Math.sign(dR1*vd[0]-dR0*vd[1]):0;
+        l.endA=sb*1.5*Math.max(Math.abs(l.touchA),clamp(sp*Tst*0.5/rr,0,0.8));}
+      l.stT+=h;const u=Math.min(1,l.stT/Tst);
+      l.sweep=l.touchA+(l.endA-l.touchA)*Math.sqrt(u);      // 着地角 → 後ろ側へ（接地の前半で強く引く）
+    }else l.sweep=(l.sweep||0)*(1-Math.min(1,h*12));       // 振り出し中は元の向きへ戻す
+    l.wasPlanted=l.planted;
+  });}
+  const poseTarget=(c,p)=>{const l=c.leg!=null?R.legs[c.leg]:null;if(!l||!l.sweep)return p.poseL;
+    const cs=Math.cos(l.sweep),sn=Math.sin(l.sweep),v0=p.poseL[0]-l.hipL[0],v1=p.poseL[1]-l.hipL[1];
+    return[l.hipL[0]+cs*v0-sn*v1,l.hipL[1]+sn*v0+cs*v1,p.poseL[2]];};
   // ---- 拘束 ----
   R.cons.forEach(c=>{
     if(c.type==='dist'){const pa=anchorWorld(R,c.A),pb=anchorWorld(R,c.B),d=sub(pa,pb),l=len(d);if(l<1e-9)return;
-      let alpha=c.alpha||0;if(c.stiffHz){const mA=c.A.t==='P'?R.particles[c.A.i].m:tb?tb.M:1,mB=c.B.t==='P'?R.particles[c.B.i].m:tb?tb.M:1;alpha=alphaFromHz(c.stiffHz,Math.min(mA,mB));}
+      let alpha=c.alpha||0;if(c.stiffHz){const mA=c.A.t==='P'?R.particles[c.A.i].m:tb?tb.M:1,mB=c.B.t==='P'?R.particles[c.B.i].m:tb?tb.M:1;
+        // 横に張り出した脚が接地している間は、関節を少しゆるめて股関節〜足の距離の変化を許す（膝・肘の屈伸）
+        const lg=c.leg!=null?R.legs[c.leg]:null,soft=lg&&lg.planted&&lg.lateral>=0.4?0.25:1;
+        alpha=alphaFromHz(c.stiffHz*soft,Math.min(mA,mB));}
       solve(R,c.A,c.B,mul(d,1/l),l-c.rest,alpha,h,c.leg!=null?R.legs[c.leg].Fmax*h*h:null);}
-    else if(c.type==='pose'&&tb){const p=R.particles[c.i],tgt=add(tb.x,qrot(tb.q,p.poseL)),d=sub(p.x,tgt),l=len(d);if(l<1e-9)return;
-      solve(R,{t:'P',i:c.i},{t:'T',l:p.poseL},mul(d,1/l),l,alphaFromHz(c.stiffHz,p.m),h,c.leg!=null?R.legs[c.leg].Fmax*h*h:null);}
+    else if(c.type==='pose'&&tb){const p=R.particles[c.i];let pl=poseTarget(c,p),tgt=add(tb.x,qrot(tb.q,pl));
+      // 尾の筋肉は尾を地面へ押し込まない: 目標が地面より下なら地面の上へ持ち上げる
+      //（静止時の垂れた形のままだと、地面と姿勢ばねの綱引きで胴が引かれ、尾の長い動物が進めなかった）
+      if(p.kind==='tail'){const gz=R.gz(tgt[0],tgt[1])+p.r;if(tgt[2]<gz){tgt=[tgt[0],tgt[1],gz];pl=qinvrot(tb.q,sub(tgt,tb.x));}}
+      const d=sub(p.x,tgt),l=len(d);if(l<1e-9)return;
+      solve(R,{t:'P',i:c.i},{t:'T',l:pl},mul(d,1/l),l,alphaFromHz(c.stiffHz,p.m),h,c.leg!=null?R.legs[c.leg].Fmax*h*h:null);}
   });
   if(R.mode==='chain')undulate(R,h);
   if(R.mode==='legged'&&!R.canFly)gaitFeet(R,h);
@@ -575,7 +608,14 @@ function gaitFeet(R,h){
     foot.w=1/foot.m;
     // 遊脚の着地点（Raibert）: 股関節の定位置 + v·T/2 + k(v−v目標)
     const nom=add(tb.x,qrot(tb.q,l.footL));
-    const td=[nom[0]+tb.v[0]*Tst*0.5+0.08*(tb.v[0]-R.vDes[0]),nom[1]+tb.v[1]*Tst*0.5+0.08*(tb.v[1]-R.vDes[1]),0];
+    // 着地点は「進みたい速度」を基準に、その先へ置く（v目標·T立脚/2）。実際の速度との差による補正は小さく制限する。
+    // 以前は実際の速度 v を使っていたため、少しでも後ろへ動くと足が後ろに着き、伸びた脚が胴を後ろへ引いて
+    // さらに後ろへ進む正のフィードバックになった（横に張り出した脚のトカゲ・ワニが後ろ歩き／発散した）
+    const reach=Math.max(R.hipH,l.chainLen||R.hipH)*0.6;
+    let cx=0.08*(tb.v[0]-R.vDes[0]),cy=0.08*(tb.v[1]-R.vDes[1]);const cl=Math.hypot(cx,cy),cmax=reach*0.25;if(cl>cmax){cx*=cmax/cl;cy*=cmax/cl;}
+    let ox=R.vDes[0]*Tst*0.5+cx,oy=R.vDes[1]*Tst*0.5+cy;
+    const ol=Math.hypot(ox,oy);if(ol>reach){ox*=reach/ol;oy*=reach/ol;}
+    const td=[nom[0]+ox,nom[1]+oy,0];
     const s=l.swingS,sm=s*s*(3-2*s),st=l.liftPos||foot.x;
     const e=R.env(td[0],td[1]);
     const p=[st[0]+(td[0]-st[0])*sm,st[1]+(td[1]-st[1])*sm,0];
@@ -627,6 +667,9 @@ function contactParticle(R,p,i,h){
     p.x=sub(p.x,add(mul(tg,f*cf),mul(lat,cl)));return;
   }
   if(p.swing)return;                       // 遊脚は持ち上げ中（摩擦で引きずらない）
+  // 尾は地面を引きずって滑る（静止摩擦で固定しない）。尾は姿勢ばねで地面へ押し付けられるため押し込みが大きく、
+  // 静止摩擦を使うと尾が地面に固定されて胴を後ろへ引き、トカゲ・ワニ・イモリが前に進めなかった
+  if(p.kind==='tail'){p.x=sub(p.x,mul(dx,0.02));return;}   // 1サブステップあたり2%（1フレームで約15%）の滑り摩擦
   if(dl<MU_S*pen)p.x=sub(p.x,dx);
   else p.x=sub(p.x,mul(dx,Math.min(MU_K*pen/dl,1)));
 }
