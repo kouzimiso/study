@@ -78,6 +78,7 @@ function drawType(w,from){
   if(tc){let s=0;for(const k in tc)if(TI[k]!=null)s+=tc[k];let r=w.rand()*s;for(const k in tc){if(TI[k]==null)continue;r-=tc[k];if(r<=0)return k;}}
   const all=['stem','flagella','photo','armor','sensor','digest','muscle','toxin','nerve','transport','chemo'];return all[Math.floor(w.rand()*all.length)];
 }
+const s_i=c=>c.id&1;
 function centroid(cells){let c=[0,0,0];cells.forEach(x=>{c=add(c,x.p);});return mul(c,1/Math.max(1,cells.length));}
 
 // ---------------------------------------------------------------- 塊（体）
@@ -222,6 +223,9 @@ function physics(w,c,dt){
     if(tv){const ax=cross(norm(tv),c.steer.dir),s_=len(ax);
       if(s_>1e-4){const om=mul(ax,c.steer.gain/s_*Math.min(1,s_*3));
         for(let i=0;i<n;i++){const r_=sub(cs[i].p,ctr);F[i]=add(F[i],cross(om,r_));}}}}
+  // 形を保つ力（細胞骨格・細胞外基質）: 体の設計図をいまの体に重ねた位置へ、各細胞をゆるく引き戻す（形状マッチング: Müller et al. 2005）
+  if(c.tpl&&n>=3){const fr=fitFrame(c);if(fr)for(let i=0;i<n;i++){const x=cs[i],T=c.tpl[x.k];if(!T)continue;
+    const g=add(fr.rot(sub(T.p,fr.qc)),fr.pc);F[i]=add(F[i],mul(sub(g,x.p),0.35));}}
   // 水の抵抗: 細胞ごとの等方抵抗（ストークス）＋つながりごとの異方抵抗（横向き Cn は縦向き Ct の 2 倍）
   for(let i=0;i<n;i++)F[i]=sub(F[i],mul(cs[i].v,0.35));
   const floor=w.env==='floor';
@@ -630,7 +634,7 @@ function buildModel(G,c3){
     size:Math.max(3,(Rb+z0)/3.0),eyeCount:eyes,legCount:0,cellBody:true});
 }
 
-return{createWorld,step,randomClump,newClump,relink,mesh,normalize,toOrganism,buildModel,meshOf,fromCells3,shape3,axes,delaunay,alphaSurface,centroid,radiusOf,fitness,
+return{createWorld,step,randomClump,newClump,relink,fitFrame,mesh,normalize,toOrganism,buildModel,meshOf,fromCells3,shape3,axes,delaunay,alphaSurface,centroid,radiusOf,fitness,
   TYPES,TYPE_COL,TI};
 })();
 if(typeof module!=='undefined')module.exports=CellForm3D;
