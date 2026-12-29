@@ -597,6 +597,21 @@ test('体のつくりの変異: 付属肢・体節・眼が設計図に加わり
   const rod=Array.from({length:6},(_,i)=>({p:[i*2,0,0],t:'stem',r:1})),cx=F3.complexity(rod);
   assert(cx.tips===2&&cx.eff===1,'棒の付属肢 '+cx.tips+' 多様度 '+cx.eff);
   const mix=Array.from({length:8},(_,i)=>({p:[i*2,0,0],t:['stem','muscle','sensor','nerve'][i%4],r:1}));assert(F3.complexity(mix).ci>cx.ci,'種類が多いほど複雑');});
+test('捕食者ははじめはいない。消化・感覚・神経・運動の細胞と眼（神経に接した感覚細胞）をそろえた大きな体だけが捕食できる',()=>{
+  const w=F3.createWorld({seed:5});assert(w.preds.length===0,'はじめから捕食者がいる');
+  const mk=types=>F3.newClump(w,types.map((t,i)=>({p:[(i%5)*2,Math.floor(i/5)*2,0],v:[0,0,0],t,r:1})),null);
+  const base=['digest','digest','flagella','muscle','stem','stem','stem','stem','stem','stem','stem','stem','stem','sensor','nerve','stem'];   // 13 と 14 は隣どうし
+  assert(F3.canHunt(mk(base)),'眼と神経がつながった体が捕食できない');
+  const noEye=base.slice();noEye[13]='stem';assert(!F3.canHunt(mk(noEye)),'感覚細胞なしで捕食できる');
+  assert(!F3.canHunt(mk(base.slice(0,11).concat(['stem','stem','sensor','nerve']).slice(0,15))),'小さな体（15細胞）で捕食できる');});
+test('低レイノルズ数: 推進をやめた瞬間に止まる（慣性で進み続けない）',()=>{
+  const w=F3.createWorld({seed:1,initial:0,food:0});
+  const c=F3.newClump(w,[0,1,2,3,4].map(i=>({p:[i*2,0,0],v:[0,0,0],t:i===0?'flagella':'photo',r:1})),null);c.cells.push({p:[0,2,0],v:[0,0,0],t:'flagella',r:1,k:5});c.tpl.push({p:[0,2,0],t:'flagella',r:1});F3.relink(c);
+  w.clumps=[c];c.e=50;for(let i=0;i<60;i++)F3.step(w);
+  const v1=Math.hypot(c.vel[0],c.vel[1]);
+  c.cells.forEach(x=>{x.t='photo';});c.tpl.forEach(x=>{x.t='photo';});F3.relink(c);
+  const p0=F3.centroid(c.cells);F3.step(w);F3.step(w);const p1=F3.centroid(c.cells);
+  const d=Math.hypot(p1[0]-p0[0],p1[1]-p0[1]);assert(v1>0.05&&d<v1*0.3,'推進中 '+v1.toFixed(3)+' / やめた後 '+d.toFixed(3));});
 test('ゲームへ: 3D の細胞の配置 [x,y,z,型,半径] は半径1に正規化され、段階6まではメッシュの体（浮遊）、段階7からは体制に変わる',()=>{
   const w=F3.createWorld({seed:6});for(let i=0;i<3000;i++)F3.step(w);const c=w.clumps.reduce((a,b)=>b.cells.length>a.cells.length?b:a);
   const o=F3.toOrganism(c,w);assert(o.cells.length===c.cells.length&&o.cells[0].length===5,'配置');

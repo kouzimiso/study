@@ -53,7 +53,7 @@ function createWorld(opts){
   // 水槽は広め（1辺 110 細胞分）。捕食者は遠くの獲物には気づかず、追いかけるにもエネルギーがいる
   const w={seed,rand:mulberry32(seed),t:0,env:opts.env||'water',L:opts.size||110,
     founder:opts.founder||null,popMax:opts.pop||40,light:opts.light!=null?opts.light:0.6,foodN:opts.food!=null?opts.food:360,
-    predMax:opts.predators!=null?opts.predators:5,
+    predMax:opts.predators!=null?opts.predators:0,   // 外から来る捕食者（既定ではいない。捕食者は生き物の中から進化して現れる）
     clumps:[],food:[],preds:[],nextId:1,hall:[],events:[],stats:{born:0,eaten:0,starved:0,old:0,bites:0,grazed:0,regrown:0,predBorn:0,predStarved:0},firsts:{},noPred:0};
   const np=Math.min(w.predMax,Math.max(0,Math.ceil(w.predMax*0.6)));
   for(let k=0;k<np;k++)w.preds.push(newPred(w,4.5));
@@ -177,7 +177,7 @@ function randomClump(w,n,bias){
 // ---------------------------------------------------------------- 1ステップ
 function step(w){
   w.t++;
-  const sub_=2,dt=0.12;
+  const sub_=1,dt=0.24;   // 慣性のない（過減衰の）運動なので、1 ステップ 1 回の計算で安定
   for(let s=0;s<sub_;s++)for(const c of w.clumps)physics(w,c,dt);
   // 光の取り合い: 水槽に届く光の量は決まっていて、光合成する表面の細胞で分ける（植物が増えすぎると 1 細胞あたりの光が減る）
   let ps=0;for(const c of w.clumps)c.cells.forEach((x,i)=>{if(x.t==='photo'&&(!c.nb||c.nb[i]<7))ps++;});
@@ -196,53 +196,78 @@ function step(w){
   if(w.t%50===0)hallOfFame(w);
 }
 
-// 物理（1サブステップ）: ばね・反発・推進・水の抵抗（抵抗力理論）・壁/海底
+// 物理（1サブステップ）— 低レイノルズ数（Re = ρUL/μ ≈ 0.01〜1）の世界: 慣性がなく、力をかけるのをやめた瞬間に止まる（Purcell 1977）。
+//   単位: 長さ 1 = 10 μm（細胞の半径）、時間 1 ≈ 0.37 秒。速度 = 力 ÷ 抵抗（ストークス抵抗 ζ = 6πμa を細胞ごとに 1 とおく）
+//   ・鞭毛 1 本の推進力 ≈ 3.6 pN（クラミドモナス: 鞭毛の動きと抵抗力理論から）→ 単独の細胞で約 50 μm/s
+//   ・細長い部分の抵抗は横向きが縦向きの 2 倍（抵抗力理論: Gray & Hancock 1955; Lauga & Powers 2009）
+//   ・筋肉は縮む向きにしか力を出さず、縮む速さが速いほど力が落ちる（Hill 1938 の力―速度関係、a/F0 = 0.25）
+//   ・使ったエネルギー = 鞭毛・筋肉がした仕事 ÷ 効率（筋肉 25%）
+const ZETA=1.0,CT=0.25,CN=0.5,F_FLAG=1.8,F_MUS=1.6,VMAX=2.5,HILL_A=0.25,EFF=0.25;
+// 細胞の型ごとの水との密度差（正: 沈む）。光合成細胞はガス胞・脂質で浮きやすく（Walsby 1994）、殻（鉱物）は重い
+const DENS={photo:-0.012,armor:0.05,stem:0.012,digest:0.012,muscle:0.015,nerve:0.012,sensor:0.012,flagella:0.01,transport:0.012,germ:0.012,toxin:0.015,chemo:0.01};
 function physics(w,c,dt){
-  const cs=c.cells,n=cs.length,F=cs.map(()=>[0,0,0]),t=w.t*0.12;
+  const cs=c.cells,n=cs.length,F=cs.map(()=>[0,0,0]),t=w.t*0.24;
   const ctr=centroid(cs);
-  const burst=c.escape>0?2.2:1;
-  // ばね（筋肉細胞を含むつながりは周期的に縮む: 筋収縮の波。位相は体の中の位置で変わる → 進行波）
-  for(const l of c.links){const a=cs[l.i],b=cs[l.j];let rest=l.rest;
-    const mus=(a.t==='muscle'?1:0)+(b.t==='muscle'?1:0);
-    if(mus)rest*=1-0.12*mus*(1+Math.sin(t*c.freq*6.283*burst+c.ph+l.ph));
-    const d=sub(b.p,a.p),L=len(d)||1e-6,u=mul(d,1/L),rv=dot(sub(b.v,a.v),u);
-    const f=(l.k*2.2*(L-rest)+0.6*l.k*rv);
+  const burst=c.escape>0?2.0:1;
+  // 舵取りの準備: いまの進む向きと、目標の向き（感覚細胞が決める）
+  let head=null,side=null,turnAx=null,g=0;
+  if(c.steer){const tv=c.thrust&&len(c.thrust)>0.3?c.thrust:(c.vel&&len(c.vel)>0.01?c.vel:null);
+    if(tv){head=norm(tv);const d=c.steer.dir,perp=sub(d,mul(head,dot(d,head)));turnAx=cross(head,d);g=c.steer.gain;
+      if(len(perp)>1e-3)side=norm(perp);}}
+  let work=0;
+  // 受け身のばね（接している細胞どうし・共通の隣どうし）
+  for(const l of c.links){const a=cs[l.i],b=cs[l.j],d=sub(b.p,a.p),L=len(d)||1e-6,u=mul(d,1/L);
+    let f=l.k*2.2*(L-l.rest);
+    // 筋肉: 接している筋肉細胞のつながりが、体を伝わる波（位相 l.ph）に合わせて縮む。Hill の力―速度関係で縮む速さとともに力が落ちる
+    const mus=l.k===1?(a.t==='muscle'?1:0)+(b.t==='muscle'?1:0):0;
+    if(mus){let act=Math.max(0,Math.sin(t*c.freq*6.283*burst+c.ph+l.ph));
+      // 曲がって向きを変える: 目標の側にある筋肉を強く、反対側を弱く縮める（左右の筋肉の非対称な収縮）
+      if(side&&g>0){const m=sub(mul(add(a.p,b.p),0.5),ctr);act*=clamp(1+g*6*Math.sign(dot(m,side)),0.2,1.8);}
+      const vs=-dot(sub(b.v||[0,0,0],a.v||[0,0,0]),u);                       // 縮む速さ
+      const h=vs>=0?Math.max(0,(1-vs/VMAX)/(1+vs/(HILL_A*VMAX))):Math.min(1.5,1-0.5*vs/VMAX);
+      const fm=F_MUS*mus*act*h;f+=fm;if(vs>0)work+=fm*vs*dt;}
     F[l.i]=add(F[l.i],mul(u,f));F[l.j]=sub(F[l.j],mul(u,f));}
   // 重なりの反発（結ばれていない細胞どうし）
   for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){const d=sub(cs[j].p,cs[i].p),s=cs[i].r+cs[j].r,L2=dot(d,d);
     if(L2<s*s*0.9){const L=Math.sqrt(L2)||1e-6,f=(s*0.95-L)*1.5;if(f>0){const u=mul(d,1/L);F[i]=sub(F[i],mul(u,f));F[j]=add(F[j],mul(u,f));}}}
-  // 推進: 鞭毛細胞は体の外側へ向けて水をかき、反作用で体を内側へ押す（表面にある鞭毛だけ）
+  // 推進: 表面の鞭毛細胞は外側へ水をかき、反作用で体を内側へ押す。
+  //   向きを変えるときは、目標へ回す向きのトルクを生む鞭毛を強く、逆の鞭毛を弱く打つ（クラミドモナスの走光性: 左右の鞭毛の打ち方の差）
   let th=[0,0,0];
   for(let i=0;i<n;i++){const x=cs[i];if(x.t!=='flagella'||(c.nb&&c.nb[i]>=7))continue;
     const o=sub(x.p,ctr),L=len(o);const u=L>1e-6?mul(o,1/L):[1,0,0];
-    const f=mul(u,-1.1*burst*(0.8+0.2*Math.sin(t*2+i)));F[i]=add(F[i],f);th=add(th,f);}
+    let f=mul(u,-F_FLAG*burst);
+    if(turnAx&&g>0){const tq=cross(o,f);f=mul(f,clamp(1+g*8*Math.sign(dot(tq,turnAx)),0.2,1.8));}
+    F[i]=add(F[i],f);th=add(th,f);x._fa=f;}
   c.thrust=th;
-  // 舵取り: 感覚細胞が見つけた方向（餌・逃げる先）へ、神経細胞が体全体の向きを回して推進の向きをそろえる
-  //   回す力は神経細胞の割合で強くなる（神経がないと、感覚があっても体はばらばらに動いて向きを変えられない）
-  if(c.steer){const tv=len(th)>0.3?th:(c.vel&&len(c.vel)>0.02?c.vel:null);
-    if(tv){const ax=cross(norm(tv),c.steer.dir),s_=len(ax);
-      if(s_>1e-4){const om=mul(ax,c.steer.gain/s_*Math.min(1,s_*3));
-        for(let i=0;i<n;i++){const r_=sub(cs[i].p,ctr);F[i]=add(F[i],cross(om,r_));}}}}
   // 形を保つ力（細胞骨格・細胞外基質）: 体の設計図をいまの体に重ねた位置へ、各細胞をゆるく引き戻す（形状マッチング: Müller et al. 2005）
   if(c.tpl&&n>=3){const fr=fitFrame(c);if(fr)for(let i=0;i<n;i++){const x=cs[i],T=c.tpl[x.k];if(!T)continue;
-    const g=add(fr.rot(sub(T.p,fr.qc)),fr.pc);F[i]=add(F[i],mul(sub(g,x.p),0.35));}}
-  // 水の抵抗: 細胞ごとの等方抵抗（ストークス）＋つながりごとの異方抵抗（横向き Cn は縦向き Ct の 2 倍）
-  for(let i=0;i<n;i++)F[i]=sub(F[i],mul(cs[i].v,0.35));
+    const gp=add(fr.rot(sub(T.p,fr.qc)),fr.pc);F[i]=add(F[i],mul(sub(gp,x.p),0.35));}}
+  // 浮力と重さ（沈降・浮上）
   const floor=w.env==='floor';
-  for(const l of c.links){if(l.k<1)continue;const a=cs[l.i],b=cs[l.j],d=sub(b.p,a.p),L=len(d)||1e-6,u=mul(d,1/L);
-    const v=mul(add(a.v,b.v),0.5),vt=mul(u,dot(v,u)),vn=sub(v,vt);
-    // 海底では地面との摩擦も異方的（ヘビの鱗: Hu et al. 2009）
-    const ground=floor&&(a.p[2]<a.r*1.3||b.p[2]<b.r*1.3)?2.5:1;
-    const f=add(mul(vt,0.25*ground),mul(vn,0.5*ground*2));
-    F[l.i]=sub(F[l.i],mul(f,0.5));F[l.j]=sub(F[l.j],mul(f,0.5));}
+  for(let i=0;i<n;i++)F[i][2]-=(DENS[cs[i].t]||0.012)*(floor?3:1);
+  // 速度を求める（慣性なし）: 細胞ごとのストークス抵抗＋つながりごとの異方抵抗のもとで、力とつり合う速度（ヤコビ反復）
+  let V=F.map(f=>mul(f,1/ZETA));
+  for(let it=0;it<2;it++){const D=cs.map(()=>[0,0,0]);
+    for(const l of c.links){if(l.k<1)continue;const a=cs[l.i],b=cs[l.j],d=sub(b.p,a.p),L=len(d)||1e-6,u=mul(d,1/L);
+      const vm=mul(add(V[l.i],V[l.j]),0.5),vt=mul(u,dot(vm,u)),vn=sub(vm,vt);
+      const gr=floor&&(a.p[2]<a.r*1.3||b.p[2]<b.r*1.3)?2.5:1;   // 海底: 地面との摩擦も異方的（Hu et al. 2009）
+      const f=add(mul(vt,CT*gr),mul(vn,CN*gr));D[l.i]=sub(D[l.i],mul(f,0.5));D[l.j]=sub(D[l.j],mul(f,0.5));}
+    const Vn=F.map((f,i)=>mul(add(f,D[i]),1/ZETA));V=V.map((v,i)=>mul(add(v,Vn[i]),0.5));}
+  // 鞭毛の仕事（推進力 × その細胞の速度の、前に進んだ分）
+  for(let i=0;i<n;i++){const x=cs[i];if(x._fa){const p_=dot(x._fa,V[i]);if(p_>0)work+=p_*dt;x._fa=null;}}
+  c.work=(c.work||0)+work;
   const h=w.L/2;
-  for(let i=0;i<n;i++){const x=cs[i];
-    if(floor)F[i][2]-=0.05;                                  // 海底: 細胞は水より少し重い
-    x.v=add(x.v,mul(F[i],dt));x.p=add(x.p,mul(x.v,dt));
-    for(let k=0;k<3;k++){const lo=k===2&&floor?x.r:-h+x.r,hi=h-x.r;
-      if(x.p[k]<lo){x.p[k]=lo;if(x.v[k]<0)x.v[k]*=-0.3;}else if(x.p[k]>hi){x.p[k]=hi;if(x.v[k]>0)x.v[k]*=-0.3;}}}
+  for(let i=0;i<n;i++){const x=cs[i];x.v=V[i];x.p=add(x.p,mul(V[i],dt));
+    for(let k=0;k<3;k++){const lo=k===2&&floor?x.r:-h+x.r,hi=h-x.r;if(x.p[k]<lo)x.p[k]=lo;else if(x.p[k]>hi)x.p[k]=hi;}}
 }
 
+const isPlantC=c=>c.cells.filter(y=>y.t==='photo').length>=c.cells.length*0.3;
+// 捕食できる体: 16 細胞以上・消化細胞 2 以上・運動細胞（鞭毛か筋肉）2 以上、そして感覚細胞が神経細胞に接している（眼と神経のつながり）
+//   体のつくりが整った系統だけが捕食者になる（毎ステップ数えると重いので、体が変わったときだけ調べ直す）
+function canHunt(c){const key=c.cells.length+':'+c.cells.reduce((a,x)=>a+(TI[x.t]|0)*(x.k+1),0);if(c._hk===key)return c._hunt;
+  const cs=c.cells;let d=0,m=0;cs.forEach(x=>{if(x.t==='digest')d++;else if(x.t==='flagella'||x.t==='muscle')m++;});
+  let eye=false;if(cs.length>=16&&d>=2&&m>=2&&!isPlantC(c))for(const x of cs){if(x.t!=='sensor')continue;if(cs.some(o=>o.t==='nerve'&&len(sub(o.p,x.p))<(o.r+x.r)*1.2)){eye=true;break;}}
+  c._hk=key;c._hunt=eye;return eye;}
 // 生態: 光合成・捕食（餌）・維持費・老化
 function ecology(w,c){
   const cs=c.cells,n=cs.length,ctr=centroid(cs);
@@ -258,7 +283,8 @@ function ecology(w,c){
   if(c.escape>0)cost+=0.0008*n;
   // 移動のコスト: 水の抵抗に逆らって動いた分の仕事（速さの2乗×大きさ）
   const vel=c.lastC?sub(ctr,c.lastC):[0,0,0];c.lastC=ctr;c.vel=vel;
-  cost+=0.03*dot(vel,vel)*n;
+  // 動いたコスト: 鞭毛と筋肉がした仕事 ÷ 効率（25%）。慣性がないので、仕事はすべて水の粘性で熱になる
+  cost+=(c.work||0)*0.004/EFF;c.work=0;
   // 舵取りの目標（5ステップごと）: 感覚細胞が感じる範囲の捕食者から逃げ、餌へ向かう。神経細胞がないと体の向きを変えられない
   if(w.t%5===0){const sens=cs.filter(x=>x.t==='sensor').length,nerv=cs.filter(x=>x.t==='nerve').length;c.steer=null;
     if(sens&&nerv){
@@ -266,12 +292,31 @@ function ecology(w,c){
       let reachOut=0;cs.forEach(x=>{if(x.t==='sensor')reachOut=Math.max(reachOut,len(sub(x.p,ctr)));});
       const range=8+sens*3+reachOut,gain=0.06*Math.min(1,nerv/Math.max(1,n*0.06));let dir=null;
       for(const p of w.preds){const d=sub(ctr,p.p),L_=len(d);if(L_<range+p.r){dir=norm(d);break;}}
+      // 自分より大きな「捕食する生き物」が近くにいたら逃げる
+      if(!dir)for(const o of w.clumps){if(o===c||!o.ctr||!(o.kills>0)||o.cells.length<n*1.25)continue;const d=sub(ctr,o.ctr);if(len(d)<range+o.R){dir=norm(d);c.escape=Math.max(c.escape,20);break;}}
+      // 捕食できる体（消化・感覚・神経がそろう）は、自分よりずっと小さな動物を追う
+      if(!dir&&canHunt(c)){let bd=range*range,bf=null;for(const o of w.clumps){if(o===c||!o.ctr||o.cells.length*1.25>n||isPlantC(o))continue;const d=sub(o.ctr,ctr),d2=dot(d,d);if(d2<bd){bd=d2;bf=d;}}if(bf)dir=norm(bf);}
       if(!dir&&cs.some(x=>x.t==='digest')){let bd=range*range,bf=null;for(const f of w.food){const d=sub(f.p,ctr),d2=dot(d,d);if(d2<bd){bd=d2;bf=d;}}
         if(cs.filter(x=>x.t==='photo').length<n*0.3)for(const o of w.clumps){if(o===c||!o.ctr)continue;const d=sub(o.ctr,ctr),d2=dot(d,d);if(d2<bd&&o.cells.some(y=>y.t==='photo')){bd=d2;bf=d;}}
         if(bf)dir=norm(bf);}
-      if(dir){c.steer={dir,gain};first(w,'steer','🧠 感覚細胞と神経細胞をもつ塊が、体の向きを変えて餌へ向かう・捕食者から逃げるようになった');}}}
+      if(dir){c.steer={dir,gain};first(w,'steer','🧠 感覚細胞と神経細胞をもつ体が、左右の鞭毛・筋肉の動きに差をつけて向きを変え、餌へ向かうようになった');}}}
   // 成長と再生: 蓄えを使って、設計図にある細胞を 1 つずつ作る（芽から育つ・かじられた所を作り直す）
   if(w.t%4===(c.id%4)&&cs.length<c.tpl.length&&c.e>0.3+n*0.015){if(grow(w,c)){c.e-=0.1;relink(c);}}
+  // 捕食（肉食）: 消化・感覚・神経がそろった体は、自分よりずっと小さな動物（光合成の少ない体）の細胞をかじり取る。
+  //   はじめからいる捕食者ではなく、体のつくりが整った系統から後になって現れる（大型の獲物を食べる捕食の最古の証拠はカンブリア紀前期: Bengtson 2002; Zhao et al. 2022）
+  //   口の大きさの制約: 獲物は自分の細胞数の 8 割以下。殻は 85% で防ぎ、毒の細胞をかじると逆に消化細胞を失う（刺胞・毒による防御）
+  if(c.bite>0)c.bite--;
+  if(!c.bite&&w.t%3===1&&canHunt(c)){
+    for(const o of w.clumps){if(o===c||!o.alive||!o.ctr||o.cells.length*1.25>n||isPlantC(o)||len(sub(o.ctr,ctr))>c.R+o.R+1)continue;let done=false;
+      for(let xi=0;xi<cs.length&&!done;xi++){const x=cs[xi];if(x.t!=='digest')continue;
+        for(let j=0;j<o.cells.length;j++){const y=o.cells[j];if(len(sub(y.p,x.p))>x.r+y.r+0.8)continue;done=true;
+          if(y.t==='armor'&&w.rand()<0.85){c.bite=15;break;}
+          if(y.t==='toxin'&&w.rand()<0.6){cs.splice(xi,1);keepLargest(c);relink(c);c.bite=40;first(w,'sting','☠ 毒の細胞をかじった捕食者が、逆に消化細胞を失った（毒による防御）');break;}
+          o.cells.splice(j,1);gain+=0.6;c.kills=(c.kills||0)+1;c.bite=10;o.escape=Math.max(o.escape||0,30);w.stats.preyed=(w.stats.preyed||0)+1;
+          if(!o.cells.length)o.alive=false;else{keepLargest(o);relink(o);}
+          if(c.kills===3)first(w,'carn','🦈 捕食者の誕生: 消化・感覚・神経をそろえた体が、自分より小さな生き物を追いかけて食べるようになった（世代 '+c.gen+'）');
+          break;}}
+      if(done)break;}}
   // 植物を食べる（草食）: 消化細胞が、ほかの塊の光合成細胞に触れるとかじり取る。かじられた植物は死なずに再生する
   c.ctr=ctr;c.R=radiusOf(c,ctr);
   if(c.graze>0)c.graze--;
@@ -504,7 +549,7 @@ function hallOfFame(w){
     if(c.ci==null){const cx=complexity(c.tpl||c.cells);c.ci=cx.ci;c.cx=cx;}
     const f=fitness(c);const ex=w.hall.find(h=>h.id===c.id);
     // 記録する形は「設計図」（かじられて欠けた今の体ではなく、生まれたときの完全な形）
-    const snap={id:c.id,lin:c.lin,gen:c.gen,kids:c.kids,age:c.age,dist:+c.dist.toFixed(1),eaten:c.eaten,fit:+f.toFixed(2),t:w.t,cx:c.cx,
+    const snap={id:c.id,lin:c.lin,gen:c.gen,kids:c.kids,age:c.age,dist:+c.dist.toFixed(1),eaten:c.eaten,fit:+f.toFixed(2),t:w.t,cx:c.cx,kills:c.kills||0,
       cells:(c.tpl||c.cells).map(x=>({p:x.p.slice(),t:x.t,r:x.r}))};
     if(ex)Object.assign(ex,snap);else{w.hall.push(snap);if(w.hall.length===1)first(w,'survivor','🏅 生き残った塊が記録された（子を残し、長く生きた形）');}}
   // 同じ系統は最も成功した 2 体まで、全体で 24 体まで
@@ -634,6 +679,7 @@ function toOrganism(clump,w){
   g[3]=Math.max(g[3],0.7);g[9]=Math.max(g[9],0.55);g[16]=+clamp(0.12+Math.log10(n)*0.16,0,1).toFixed(4);
   if((tc.nerve||0)>0)g[4]=Math.max(g[4],0.35);if((tc.muscle||0)>0)g[1]=Math.max(g[1],0.4);
   g[20]=w&&w.env==='floor'?0.6:0.8;
+  if((clump.kills||0)>=3){g[22]=Math.max(g[22],0.75);g[13]=Math.min(g[13],0.3);g[14]=Math.min(g[14],0.3);}   // 捕食してきた系統は肉食
   // 段階: 神経か筋肉と3種類以上の細胞 → 組織(4)、細長く左右対称で神経と筋肉 → 左右相称(5)、さらに感覚と殻/運動 → 6
   const types=Object.keys(tc).length,tissue=types>=3&&((tc.nerve||0)+(tc.muscle||0))>0;
   let grade=tissue?4:3;
@@ -646,7 +692,7 @@ function toOrganism(clump,w){
   return{name:(NAME_A[dom]||'マル')+shapeName+' #'+clump.id,g,form,grade,cells:normalize(cells),
     trophic:trophicOf(g),gen:clump.gen||0,source:'CellGenesis',dim:3,
     mc:{cells:n,types,germSoma:true,route:'clonal',R_um:+(radiusOf({cells})*20).toFixed(1),circ:false},
-    stats:{kids:clump.kids||0,age:clump.age||0,dist:+(clump.dist||0).toFixed(1),eaten:clump.eaten||0,types:tc,elong:+sh.elong.toFixed(2),sym:+sh.sym.toFixed(2),flat:+sh.flat.toFixed(2),
+    stats:{kills:clump.kills||0,kids:clump.kids||0,age:clump.age||0,dist:+(clump.dist||0).toFixed(1),eaten:clump.eaten||0,types:tc,elong:+sh.elong.toFixed(2),sym:+sh.sym.toFixed(2),flat:+sh.flat.toFixed(2),
       relatedness:1,eukaryote:true},
     created:Date.now()};
 }
@@ -690,7 +736,7 @@ function buildModel(G,c3){
     size:Math.max(3,(Rb+z0)/3.0),eyeCount:eyes,legCount:0,cellBody:true});
 }
 
-return{createWorld,step,randomClump,newClump,relink,fitFrame,complexity,mesh,normalize,toOrganism,buildModel,meshOf,fromCells3,shape3,axes,delaunay,alphaSurface,centroid,radiusOf,fitness,
+return{createWorld,step,randomClump,newClump,relink,fitFrame,complexity,canHunt,mesh,normalize,toOrganism,buildModel,meshOf,fromCells3,shape3,axes,delaunay,alphaSurface,centroid,radiusOf,fitness,
   TYPES,TYPE_COL,TI};
 })();
 if(typeof module!=='undefined')module.exports=CellForm3D;
