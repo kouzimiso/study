@@ -89,7 +89,7 @@ details summary{cursor:pointer;color:var(--acc)}
         <div class="stat"><b id="s3-pl">0</b><span>🌿 植物（光合成の多い体）</span></div>
         <div class="stat"><b id="s3-an">0</b><span>🐛 動物（光合成の少ない体）</span></div>
         <div class="stat"><b id="s3-pr">0</b><span>🦠 捕食者（口の大きさ）</span></div>
-        <div class="stat"><b id="s3-rg">0</b><span>🌱 再生した細胞</span></div>
+        <div class="stat"><b id="s3-cx">0</b><span title="細胞数(log2)×細胞の種類の実効数×左右対称性">🧩 最高の複雑さ（付属肢）</span></div>
       </div>
       <div id="log3"></div>
     </div>
@@ -305,7 +305,7 @@ function renderHall(){const el=$('hall');const list=W3?W3.hall:[];$('hcount').te
   if(!list.length){el.innerHTML='<div style="color:var(--dim);font-size:12px">しばらくすると、子を残して長く生きた体がここに並びます。</div>';return;}
   el.innerHTML='';list.forEach(h=>{const o=hallOrg(h);const d=document.createElement('div');d.className='card'+(selOrg&&selOrg._hid===h.id?' sel':'');
     const tr={plant:'🌿植物',herbivore:'🐛草食',carnivore:'肉食',omnivore:'雑食',detritivore:'🐛動物'}[o.trophic]||'';
-    d.innerHTML=`<canvas width="200" height="200"></canvas><div><div class="nm">${o.name}</div><div class="meta">${tr} ／ ${h.cells.length}細胞・${o.mc.types}型 ／ 世代${h.gen}<br>子 ${h.kids} ／ 移動 ${h.dist} ／ 餌 ${h.eaten}</div></div>`;
+    d.innerHTML=`<canvas width="200" height="200"></canvas><div><div class="nm">${o.name}</div><div class="meta">${tr} ／ ${h.cells.length}細胞・${o.mc.types}型 ／ 世代${h.gen}<br>🧩複雑さ ${h.cx?h.cx.ci:'—'} ／ 付属肢 ${h.cx?h.cx.tips:'—'}<br>子 ${h.kids} ／ 移動 ${h.dist} ／ 餌 ${h.eaten}</div></div>`;
     drawThumb(d.querySelector('canvas'),o,h.id+':'+h.cells.length);d.onclick=()=>{o._hid=h.id;choose3(o);};el.appendChild(d);});
   if(!selOrg&&list.length){const o=hallOrg(list[0]);o._hid=list[0].id;choose3(o);}}
 function pick3Live(c){const o=F3.toOrganism(Object.assign({},c,{cells:(c.tpl||c.cells).map(x=>({p:x.p,t:x.t,r:x.r}))}),W3);o._hid=c.id;choose3(o);}   // おとなの形（設計図）で調べる
@@ -408,14 +408,14 @@ const isPlantC=c=>c.cells.filter(x=>x.t==='photo').length>=c.cells.length*0.3;
 function render3Stats(){if(!W3)return;$('s3-t').textContent=W3.t;$('s3-n').textContent=W3.clumps.length;
   $('s3-max').textContent=W3.clumps.reduce((a,c)=>Math.max(a,c.tpl?c.tpl.length:c.cells.length),0);$('s3-gen').textContent=W3.clumps.reduce((a,c)=>Math.max(a,c.gen),0);
   const pl=W3.clumps.filter(isPlantC).length;$('s3-pl').textContent=pl;$('s3-an').textContent=W3.clumps.length-pl;
-  $('s3-pr').textContent=W3.preds.length+(W3.preds.length?'（'+(W3.preds.reduce((a,p)=>a+p.r,0)/W3.preds.length).toFixed(1)+'）':'');$('s3-rg').textContent=W3.stats.regrown;
+  $('s3-pr').textContent=W3.preds.length+(W3.preds.length?'（'+(W3.preds.reduce((a,p)=>a+p.r,0)/W3.preds.length).toFixed(1)+'）':'');const bh=W3.hall.reduce((a,h)=>h.cx&&(!a||h.cx.ci>a.cx.ci)?h:a,null);$('s3-cx').textContent=bh?bh.cx.ci+'（'+bh.cx.tips+'）':'—';
   if(W3.events.length!==lastEv3){lastEv3=W3.events.length;$('log3').innerHTML=W3.events.filter(e=>e.kind!=='immig').slice(-40).reverse().map(e=>`<div><span class="t">t=${e.t}</span>${e.text}</div>`).join('');}
   const hs=W3.hall.map(h=>h.id+':'+h.kids+':'+h.cells.length).join(',');if(hs!==lastHall){lastHall=hs;renderHall();}}
 
 // ================================================================ 説明
 $('explain').innerHTML=`
 <p><b>大きな生物は細胞の集まりです。</b>ヒトの体は約30兆個の細胞からなり（Sender, Fuchs &amp; Milo 2016）、どの細胞も単細胞の祖先の子孫です。細胞がまとまって新しい単位の「個体」になる出来事を<b>主要な進化的移行</b>と呼びます（Maynard Smith &amp; Szathmáry 1995; Michod 2007）。動物や植物の体の細胞は、ほぼすべてが1個の受精卵が分裂して離れなかったクローンで、裏切りが割に合わない血縁の高い集まりだけが複雑な体へ進みました（Grosberg &amp; Strathmann 2007; Fisher et al. 2013）。</p>
-<p><b>このシミュレーションでは</b>、①細胞が偶然くっついた 3D の塊を水槽に入れ、②鞭毛・筋肉・水の抵抗の物理で泳がせ、③消化細胞が餌や植物を食べ、光合成細胞が光で稼ぎ、捕食者は口に入る塊をかじり（大きさが逃げ場になる: Boraas et al. 1998）、④生き残って子を残した形だけが受け継がれます。子は小さな芽から設計図どおりに育ち、かじられた所は再生します。子の設計図には、細胞の追加・欠失・型の変化・部品の鏡像複製（左右対称の芽生え）・繰り返し（体節の芽生え）が起きます。</p>
+<p><b>このシミュレーションでは</b>、①細胞が偶然くっついた 3D の塊を水槽に入れ、②鞭毛・筋肉・水の抵抗の物理で泳がせ、③消化細胞が餌や植物を食べ、光合成細胞が光で稼ぎ、捕食者は口に入る塊をかじり（大きさが逃げ場になる: Boraas et al. 1998）、④生き残って子を残した形だけが受け継がれます。子は小さな芽から設計図どおりに育ち、かじられた所は再生します。子の設計図には、細胞の追加・欠失・型の変化・部品の鏡像複製（左右対称の芽生え）・繰り返し・<b>付属肢</b>（体から外へ伸びる細胞の列。左右一対のことも）・<b>体節の追加</b>（体の端の輪切り一層をそっくり繰り返す）・<b>眼の芽生え</b>（前の表面の感覚細胞と、その下の神経細胞）が起きます。突き出た感覚細胞ほど遠くを感じ、肢の先の消化細胞は遠くの餌に届きます。</p>
 <p><b>形づくり</b>：生き残った体の細胞の表面の点を 3D ドロネー分割し（Bowyer 1981; Watson 1981）、近い点どうしの四面体だけを残した外側の面（アルファ形状: Edelsbrunner &amp; Mücke 1994）を、中点分割と体積を保つ平滑化（Taubin 1995）でなめらかにして、一つの皮膚をもつ体にします。水槽の生き物も、この体を細胞の動きに合わせて曲げながら描いています。</p>
 <p class="ref">くわしい設計と文献は CellGenesis_設計と文献.md の 6 章を参照。</p>`;
 
