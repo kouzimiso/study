@@ -591,6 +591,12 @@ test('草食: 消化細胞をもつ動物は植物の光合成細胞をかじっ
   const eater=F3.newClump(w,[{p:[-2,0,0],v:[0,0,0],t:'digest',r:1},{p:[-4,0,0],v:[0,0,0],t:'stem',r:1}],null);
   w.clumps=[plant,eater];eater.e=5;const e0=eater.e;for(let i=0;i<30;i++)F3.step(w);
   assert(w.stats.grazed>=1&&plant.alive,'grazed '+w.stats.grazed);});
+test('体のつくりの変異: 付属肢・体節・眼が設計図に加わり、複雑さの指標が測れる',()=>{
+  const w=F3.createWorld({seed:12});for(let i=0;i<3000;i++)F3.step(w);
+  assert(w.firsts.limb&&w.firsts.segment&&w.firsts.eye,'起きない変異 '+['limb','segment','eye'].filter(k=>!w.firsts[k]).join(','));
+  const rod=Array.from({length:6},(_,i)=>({p:[i*2,0,0],t:'stem',r:1})),cx=F3.complexity(rod);
+  assert(cx.tips===2&&cx.eff===1,'棒の付属肢 '+cx.tips+' 多様度 '+cx.eff);
+  const mix=Array.from({length:8},(_,i)=>({p:[i*2,0,0],t:['stem','muscle','sensor','nerve'][i%4],r:1}));assert(F3.complexity(mix).ci>cx.ci,'種類が多いほど複雑');});
 test('ゲームへ: 3D の細胞の配置 [x,y,z,型,半径] は半径1に正規化され、段階6まではメッシュの体（浮遊）、段階7からは体制に変わる',()=>{
   const w=F3.createWorld({seed:6});for(let i=0;i<3000;i++)F3.step(w);const c=w.clumps.reduce((a,b)=>b.cells.length>a.cells.length?b:a);
   const o=F3.toOrganism(c,w);assert(o.cells.length===c.cells.length&&o.cells[0].length===5,'配置');

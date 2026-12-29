@@ -261,7 +261,10 @@ function ecology(w,c){
   cost+=0.03*dot(vel,vel)*n;
   // 舵取りの目標（5ステップごと）: 感覚細胞が感じる範囲の捕食者から逃げ、餌へ向かう。神経細胞がないと体の向きを変えられない
   if(w.t%5===0){const sens=cs.filter(x=>x.t==='sensor').length,nerv=cs.filter(x=>x.t==='nerve').length;c.steer=null;
-    if(sens&&nerv){const range=8+sens*3,gain=0.06*Math.min(1,nerv/Math.max(1,n*0.06));let dir=null;
+    if(sens&&nerv){
+      // 感覚の届く距離は、体の中心から最も外にある感覚細胞までの距離のぶん伸びる（触角・眼柄のように突き出た感覚細胞ほど遠くを感じる）
+      let reachOut=0;cs.forEach(x=>{if(x.t==='sensor')reachOut=Math.max(reachOut,len(sub(x.p,ctr)));});
+      const range=8+sens*3+reachOut,gain=0.06*Math.min(1,nerv/Math.max(1,n*0.06));let dir=null;
       for(const p of w.preds){const d=sub(ctr,p.p),L_=len(d);if(L_<range+p.r){dir=norm(d);break;}}
       if(!dir&&cs.some(x=>x.t==='digest')){let bd=range*range,bf=null;for(const f of w.food){const d=sub(f.p,ctr),d2=dot(d,d);if(d2<bd){bd=d2;bf=d;}}
         if(cs.filter(x=>x.t==='photo').length<n*0.3)for(const o of w.clumps){if(o===c||!o.ctr)continue;const d=sub(o.ctr,ctr),d2=dot(d,d);if(d2<bd&&o.cells.some(y=>y.t==='photo')){bd=d2;bf=d;}}
@@ -395,9 +398,12 @@ function mutateClump(w,c){
     else if(r<0.44&&cells.length>3){   // 表面の細胞が 1 個なくなる
       const ctr=centroid(cells);let far=0;cells.forEach((x,i)=>{if(len(sub(x.p,ctr))>len(sub(cells[far].p,ctr)))far=i;});
       const i=w.rand()<0.5?far:Math.floor(w.rand()*cells.length);cells.splice(i,1);keepLargest(cl);notes.push('del');}
-    else if(r<0.66){const x=cells[Math.floor(w.rand()*cells.length)];x.t=w.rand()<0.7?drawType(w,null):drawType(w);notes.push('type');}
-    else if(r<0.86){if(mirrorModule(w,cl))notes.push('mirror');}
-    else{if(repeatModule(w,cl))notes.push('repeat');}
+    else if(r<0.52){const x=cells[Math.floor(w.rand()*cells.length)];x.t=w.rand()<0.7?drawType(w,null):drawType(w);notes.push('type');}
+    else if(r<0.63){if(mirrorModule(w,cl))notes.push('mirror');}
+    else if(r<0.71){if(repeatModule(w,cl))notes.push('repeat');}
+    else if(r<0.84){if(limbModule(w,cl,w.rand()<0.6))notes.push('limb');}
+    else if(r<0.93){if(segmentModule(w,cl))notes.push('segment');}
+    else{if(eyeModule(w,cl))notes.push('eye');}
   }
   // 変異した設計図から、中心に近い細胞のつながった小さな芽を切り出して子にする
   const ctr=centroid(cl.cells),T=cl.cells.map(x=>({p:sub(x.p,ctr),t:x.t,r:x.r}));
@@ -407,6 +413,9 @@ function mutateClump(w,c){
   kid.notes=notes;
   if(notes.includes('mirror'))first(w,'mirror','🪞 部品の鏡像複製: 体の片側の細胞のまとまりが反対側にも作られた（左右対称の芽生え）');
   if(notes.includes('repeat'))first(w,'repeat','🔁 部品の繰り返し: 細胞のまとまりが体の軸に沿って繰り返された（体節の芽生え）');
+  if(notes.includes('limb'))first(w,'limb','🦵 付属肢: 体の表面から細胞の列が外へ伸びた（肢・触手の芽生え。先端に鞭毛・感覚・消化などの細胞）');
+  if(notes.includes('segment'))first(w,'segment','🐛 体節の追加: 体の端の輪切り一層ぶんがそっくり繰り返され、体が一節長くなった');
+  if(notes.includes('eye'))first(w,'eye','👁 眼の芽生え: 体の前の表面に感覚細胞が加わり、その下の細胞が神経になった');
   return kid;
 }
 // 主軸（慣性主軸）
@@ -432,6 +441,46 @@ function mirrorModule(w,cl){
     if(cs.some(o=>len(sub(o.p,q))<(o.r+x.r)*0.9))return;cs.push({p:q,v:[0,0,0],t:x.t,r:x.r});added++;});
   return added>0;
 }
+// 付属肢: 表面の細胞から外へ細胞の列（2〜5個）を伸ばす。根元は筋肉、先端は鞭毛・感覚・消化・殻・毒のどれか。
+//   体の主軸から横へ向かいやすい（左右に出る肢）。pair なら左右相称の面で鏡に映した反対側にも同じ肢を作る（Hox 遺伝子による肢の位置決めの単純化: Carroll 2005）
+function limbModule(w,cl,pair){
+  const cs=cl.cells;if(cs.length<3)return false;
+  const ax=axes(cs),ctr=ax.c,u=ax.e[0].v,nrm=ax.e[1].v;let Rm=0;cs.forEach(x=>{Rm=Math.max(Rm,len(sub(x.p,ctr)));});
+  const nb=x=>cs.filter(o=>o!==x&&len(sub(o.p,x.p))<(o.r+x.r)*1.2).length;
+  const cand=cs.filter(x=>len(sub(x.p,ctr))>Rm*0.45&&nb(x)<6);if(!cand.length)return false;
+  const S=cand[Math.floor(w.rand()*cand.length)];
+  let out=sub(S.p,ctr);out=sub(out,mul(u,dot(out,u)*0.6));if(len(out)<1e-6)out=nrm;let d=norm(out);
+  const bend=mul(randDir(w.rand),0.25),L=2+Math.floor(w.rand()*4);
+  const tipT=['flagella','sensor','digest','armor','toxin','muscle'][Math.floor(w.rand()*6)];
+  const made=[];let p=S.p;
+  for(let k=1;k<=L;k++){d=norm(add(d,mul(bend,0.4)));const q=add(p,mul(d,2*S.r));
+    if(cs.some(o=>len(sub(o.p,q))<(o.r+S.r)*0.9)||made.some(o=>len(sub(o.p,q))<1.8))break;
+    const t=k===L?tipT:(w.rand()<0.6?'muscle':'stem');made.push({p:q,v:[0,0,0],t,r:S.r});p=q;}
+  if(!made.length)return false;
+  made.forEach(x=>cs.push(x));
+  if(pair){made.forEach(x=>{const dd=sub(x.p,ctr),q=sub(x.p,mul(nrm,2*dot(dd,nrm)));
+    if(!cs.some(o=>len(sub(o.p,q))<(o.r+x.r)*0.9))cs.push({p:q,v:[0,0,0],t:x.t,r:x.r});});}
+  keepLargest(cl);return true;
+}
+// 体節の追加: 主軸の端の「輪切り一層」（そこに付いた肢ごと）を、主軸に沿って一節ぶんずらして繰り返す
+function segmentModule(w,cl){
+  const cs=cl.cells;if(cs.length<4)return false;
+  const ax=axes(cs),u=ax.e[0].v,sgn=w.rand()<0.5?-1:1;
+  let mx=-1e9;cs.forEach(x=>{mx=Math.max(mx,sgn*dot(sub(x.p,ax.c),u));});
+  const slab=cs.filter(x=>sgn*dot(sub(x.p,ax.c),u)>mx-2.1);if(!slab.length||slab.length>24)return false;
+  const sh=mul(u,sgn*2*slab[0].r);let added=0;
+  slab.forEach(x=>{const q=add(x.p,sh);if(cs.some(o=>len(sub(o.p,q))<(o.r+x.r)*0.9))return;cs.push({p:q,v:[0,0,0],t:x.t,r:x.r});added++;});
+  keepLargest(cl);return added>0;
+}
+// 眼の芽生え: 体の前のほう（主軸の端）の表面に感覚細胞を加え、その下の細胞を神経にする
+function eyeModule(w,cl){
+  const cs=cl.cells;if(cs.length<3)return false;
+  const ax=axes(cs),u=ax.e[0].v,sgn=w.rand()<0.5?-1:1;
+  const front=cs.slice().sort((a,b)=>sgn*(dot(sub(b.p,ax.c),u)-dot(sub(a.p,ax.c),u)))[Math.floor(w.rand()*Math.min(4,cs.length))];
+  const d=norm(sub(front.p,ax.c)),q=add(front.p,mul(d,2*front.r));
+  if(cs.some(o=>len(sub(o.p,q))<(o.r+front.r)*0.9))return false;
+  cs.push({p:q,v:[0,0,0],t:'sensor',r:front.r});front.t='nerve';return true;
+}
 // 部品の繰り返し: まとまりを主軸に沿ってずらしてもう一つ作る（体が長くなる）
 function repeatModule(w,cl){
   const cs=cl.cells;if(cs.length<3)return false;
@@ -445,12 +494,17 @@ function repeatModule(w,cl){
 }
 
 // 生き残った個体の記録（子をたくさん残した・長く生きた塊）
-function fitness(c){const kinds=new Set(c.cells.map(x=>x.t)).size;return c.kids*2+c.age/400+c.dist/60+c.cells.length*0.2+kinds*0.5;}
+// 体の複雑さ: 細胞数（log2）× 細胞の種類の実効数（シャノン多様度の指数）× 左右対称性、と付属肢（先端の細胞）の数
+function complexity(cells){const t={};cells.forEach(x=>{t[x.t]=(t[x.t]||0)+1;});let h=0;const n=cells.length;for(const k in t){const p=t[k]/n;h-=p*Math.log(p);}
+  const sym=n>=3?shape3(cells).sym:0;let tips=0;cells.forEach((x,i)=>{let k=0;for(let j=0;j<n;j++)if(j!==i&&len(sub(cells[j].p,x.p))<(cells[j].r+x.r)*1.2)k++;if(k===1)tips++;});
+  return{ci:+(Math.log2(Math.max(2,n))*Math.exp(h)*(0.5+sym)).toFixed(2),eff:+Math.exp(h).toFixed(2),sym:+sym.toFixed(2),tips};}
+function fitness(c){const kinds=new Set(c.cells.map(x=>x.t)).size;return c.kids*2+c.age/400+c.dist/60+c.cells.length*0.2+kinds*0.5+(c.ci||0)*0.3;}
 function hallOfFame(w){
   for(const c of w.clumps){if(!c.alive||c.cells.length<4||(c.kids<2&&c.age<900))continue;
+    if(c.ci==null){const cx=complexity(c.tpl||c.cells);c.ci=cx.ci;c.cx=cx;}
     const f=fitness(c);const ex=w.hall.find(h=>h.id===c.id);
     // 記録する形は「設計図」（かじられて欠けた今の体ではなく、生まれたときの完全な形）
-    const snap={id:c.id,lin:c.lin,gen:c.gen,kids:c.kids,age:c.age,dist:+c.dist.toFixed(1),eaten:c.eaten,fit:+f.toFixed(2),t:w.t,
+    const snap={id:c.id,lin:c.lin,gen:c.gen,kids:c.kids,age:c.age,dist:+c.dist.toFixed(1),eaten:c.eaten,fit:+f.toFixed(2),t:w.t,cx:c.cx,
       cells:(c.tpl||c.cells).map(x=>({p:x.p.slice(),t:x.t,r:x.r}))};
     if(ex)Object.assign(ex,snap);else{w.hall.push(snap);if(w.hall.length===1)first(w,'survivor','🏅 生き残った塊が記録された（子を残し、長く生きた形）');}}
   // 同じ系統は最も成功した 2 体まで、全体で 24 体まで
@@ -630,11 +684,13 @@ function buildModel(G,c3){
     if(t==='flagella'&&i%2===0){const L=a[4]*Rb*3;strokes.push({pts:[0,0.5,1].map(k=>({p:add(P,add(mul(u,a[4]*Rb+L*k),[0,0,Math.sin(k*3+i)*L*0.1])),r:a[4]*Rb*(0.2-0.1*k)})),
       fiber:1,depth:1,kind:'soft',group:'cilia'});}});
   if(!strokes.some(s=>s.group==='cilia'))strokes.push({pts:[0,1].map(k=>({p:[-k*0.1,0,z0],r:s0*0.02})),fiber:1,depth:1,kind:'soft',group:'cilia'});
-  return Object.assign(m,{plan:'cellmesh',arch:'cellmesh',archName:'細胞の形（CellGenesis 3D）',organs,strokes,mesh:mesh_,
+  // 植物（独立栄養）はその場にとどまり、それ以外は泳ぐ（植物か動物かの判定と同じ規則で決める）
+  const plantLike=trophicOf(Array.from(G))==='plant';
+  return Object.assign(m,{plan:'cellmesh',arch:'cellmesh',archName:'細胞の形（CellGenesis 3D）',organs,strokes,mesh:mesh_,sessility:plantLike?0.8:0,
     size:Math.max(3,(Rb+z0)/3.0),eyeCount:eyes,legCount:0,cellBody:true});
 }
 
-return{createWorld,step,randomClump,newClump,relink,fitFrame,mesh,normalize,toOrganism,buildModel,meshOf,fromCells3,shape3,axes,delaunay,alphaSurface,centroid,radiusOf,fitness,
+return{createWorld,step,randomClump,newClump,relink,fitFrame,complexity,mesh,normalize,toOrganism,buildModel,meshOf,fromCells3,shape3,axes,delaunay,alphaSurface,centroid,radiusOf,fitness,
   TYPES,TYPE_COL,TI};
 })();
 if(typeof module!=='undefined')module.exports=CellForm3D;
