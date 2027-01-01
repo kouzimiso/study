@@ -58,6 +58,8 @@ function createWorld(opts){
   const np=Math.min(w.predMax,Math.max(0,Math.ceil(w.predMax*0.6)));
   for(let k=0;k<np;k++)w.preds.push(newPred(w,4.5));
   for(let i=0;i<w.foodN;i++)w.food.push(newFood(w));
+  // 細菌と溶けた有機物の「スープ」（濃度の場: 11×11×11 の格子）。小さな従属栄養生物の主な餌で、植物のしみ出しと死がいの分解で補われる（微生物ループ: Azam et al. 1983）
+  w.FG=11;w.soup=new Float32Array(w.FG**3).fill(0.4);w.soupTmp=new Float32Array(w.FG**3);
   const n0=opts.initial!=null?opts.initial:Math.min(w.popMax,26);
   // 生態系の土台は植物（光合成する塊）。はじめの塊の半分は光合成細胞の多い塊にする（実際の生物量の大半は植物: Bar-On et al. 2018）
   // はじめは単細胞〜数細胞の生き物（半分は光合成する）。多細胞の体は、発生のプログラムの進化で後から大きく複雑になる
@@ -68,6 +70,14 @@ function createWorld(opts){
 function log(w,kind,text){w.events.push({t:w.t,kind,text});if(w.events.length>200)w.events.shift();}
 function first(w,key,text){if(key in w.firsts)return;w.firsts[key]=w.t;log(w,key,text);}
 function newPred(w,r,at){return{p:at?at.slice():[(w.rand()-.5)*w.L,(w.rand()-.5)*w.L,w.env==='floor'?3:(w.rand()-.5)*w.L*0.6],r,dir:randDir(w.rand),cool:0,target:null,e:3,chase:0,age:0,id:w.nextId++};}
+function soupIdx(w,p){const G=w.FG,h=w.L/2,q=k=>clamp(Math.floor((p[k]+h)/w.L*G),0,G-1);return(q(2)*G+q(1))*G+q(0);}
+function soupAt(w,p){return w.soup?w.soup[soupIdx(w,p)]:0;}
+// スープの更新: 少しずつ補われ（外から流れ込む有機物）、となりの格子へ広がる（拡散）
+function soupStep(w){const G=w.FG,S=w.soup,T=w.soupTmp;
+  for(let z=0;z<G;z++)for(let y=0;y<G;y++)for(let x=0;x<G;x++){const i=(z*G+y)*G+x;let s=0,m=0;
+    if(x>0){s+=S[i-1];m++;}if(x<G-1){s+=S[i+1];m++;}if(y>0){s+=S[i-G];m++;}if(y<G-1){s+=S[i+G];m++;}if(z>0){s+=S[i-G*G];m++;}if(z<G-1){s+=S[i+G*G];m++;}
+    T[i]=S[i]+0.15*(s/m-S[i])+0.0015*(0.35-S[i]);}
+  S.set(T);}
 function newFood(w){const h=w.L/2;return{p:[(w.rand()-.5)*w.L*.95,(w.rand()-.5)*w.L*.95,w.env==='floor'?0.6:(w.rand()-.5)*w.L*.95],e:1};}
 function place(w,c){const h=w.L*0.4,ctr=centroid(c.cells),to=[(w.rand()-.5)*2*h,(w.rand()-.5)*2*h,w.env==='floor'?2:(w.rand()-.5)*2*h];
   c.cells.forEach(x=>{x.p=add(sub(x.p,ctr),to);x.v=[0,0,0];});}
@@ -301,10 +311,14 @@ function step(w){
   predators(w);
   reproduce(w);
   // 片付け
-  if(w.clumps.some(c=>!c.alive))w.clumps=w.clumps.filter(c=>c.alive);
+  if(w.clumps.some(c=>!c.alive)){
+    // 死がいは分解されてスープに戻る（物質の循環）
+    if(w.soup)w.clumps.forEach(c=>{if(!c.alive&&c.cells.length){const i=soupIdx(w,centroid(c.cells));w.soup[i]=Math.min(1.5,w.soup[i]+0.015*c.cells.length);}});
+    w.clumps=w.clumps.filter(c=>c.alive);}
+  if(w.soup&&w.t%5===0)soupStep(w);
   for(let k=0;k<2;k++)if(w.food.length<w.foodN&&w.rand()<0.6)w.food.push(newFood(w));
   // 全滅しないように、少なくなったら新しい偶然の塊が流れ込む
-  if(w.immig&&w.clumps.length<8&&w.t%40===0){const c=newOrganism(w,randomDNA(w,w.rand()<0.5?'photo':'animal'),null,true);place(w,c);w.clumps.push(c);log(w,'immig','🫧 新しい単細胞の生き物が流れ込んだ');}
+  if(w.immig&&w.clumps.length<16&&w.t%20===0){const c=newOrganism(w,randomDNA(w,w.rand()<0.5?'photo':'animal'),null,true);place(w,c);w.clumps.push(c);log(w,'immig','🫧 新しい単細胞の生き物が流れ込んだ');}
   // 動物（光合成の少ない塊）がほとんどいなくなったら、ときどき動く塊が流れ込む（動物のすき間を探り続ける）
   if(w.immig&&w.t%200===100){const an=w.clumps.filter(c=>c.cells.filter(x=>x.t==='photo').length<c.cells.length*0.3).length;
     if(an<3){const c=newOrganism(w,randomDNA(w,'animal'),null,true);place(w,c);w.clumps.push(c);log(w,'immig','🫧 動く単細胞の生き物が流れ込んだ');}}
@@ -354,7 +368,8 @@ function physics(w,c,dt){
   for(let i=0;i<n;i++){const x=cs[i];if((x.t!=='flagella'&&!gen)||(c.nb&&c.nb[i]>=7))continue;
     const o=sub(x.p,ctr),L=len(o);
     // 1 細胞の体は、まっすぐ泳いでときどき向きを変える（走って転がる: Berg & Brown 1972）
-    if(!c.runDir||w.rand()<0.004)c.runDir=randDir(w.rand);
+    // 濃度が上がっている間は向きを変えにくく、下がると変えやすい（大腸菌の化学走性と同じ: Berg & Brown 1972）
+    if(!c.runDir||w.rand()<((c.cTrend||0)>0?0.002:0.012))c.runDir=randDir(w.rand);
     const u=L>0.3?mul(o,1/L):mul(c.runDir,-1);
     let f=mul(u,-F_FLAG*burst*(x.t==='flagella'?1:0.5));
     if(turnAx&&g>0){const tq=cross(o,f);f=mul(f,clamp(1+g*8*Math.sign(dot(tq,turnAx)),0.2,1.8));}
@@ -398,12 +413,12 @@ function ecology(w,c){
   const cs=c.cells,n=cs.length,ctr=centroid(cs);
   if(c.last)c.dist+=len(sub(ctr,c.last));c.last=ctr;c.age++;
   if(c.escape>0)c.escape--;
-  const h=w.L/2;let gain=0,cost=0;
+  const h=w.L/2;let gain=0,cost=0,photoG=0;
   for(let i=0;i<n;i++){const x=cs[i];cost+=COST[x.t]||.0008;
     // 拡散の限界: 表面から2層より深い細胞は、近くに輸送細胞がないと酸素・栄養が届かず維持費がかさむ（Harvey 1928）
     if(c.depth&&c.depth[i]>=2&&!(c.supplied&&c.supplied[i]))cost+=0.0003*(c.depth[i]-1);
     const surf=!c.nb||c.nb[i]<7;
-    if(x.t==='photo'&&surf)gain+=0.0042*w.light*(w.lightShare||1)*(0.35+0.65*clamp((x.p[2]+h)/w.L,0,1));
+    if(x.t==='photo'&&surf)photoG+=0.0042*w.light*(w.lightShare||1)*(0.35+0.65*clamp((x.p[2]+h)/w.L,0,1));
     if(x.t==='chemo'&&surf)gain+=0.0009;}
   if(c.escape>0)cost+=0.0008*n;
   // 移動のコスト: 水の抵抗に逆らって動いた分の仕事（速さの2乗×大きさ）
@@ -423,17 +438,21 @@ function ecology(w,c){
       if(!dir&&canHunt(c)){let bd=range*range,bf=null;for(const o of w.clumps){if(o===c||!o.ctr||o.cells.length*1.25>n||isPlantC(o))continue;const d=sub(o.ctr,ctr),d2=dot(d,d);if(d2<bd){bd=d2;bf=d;}}if(bf)dir=norm(bf);}
       if(!dir&&cs.some(x=>x.t==='digest')){let bd=range*range,bf=null;for(const f of w.food){const d=sub(f.p,ctr),d2=dot(d,d);if(d2<bd){bd=d2;bf=d;}}
         if(cs.filter(x=>x.t==='photo').length<n*0.3)for(const o of w.clumps){if(o===c||!o.ctr)continue;const d=sub(o.ctr,ctr),d2=dot(d,d);if(d2<bd&&o.cells.some(y=>y.t==='photo')){bd=d2;bf=d;}}
-        if(bf)dir=norm(bf);}
+        if(bf)dir=norm(bf);
+        // 化学走性: 近くに餌の粒がなければ、スープの濃い方へ向かう（濃度の勾配を前後左右上下で比べる）
+        if(!dir&&w.soup){const g=[0,1,2].map(k=>{const a=ctr.slice(),b=ctr.slice();a[k]+=6;b[k]-=6;return soupAt(w,a)-soupAt(w,b);});if(len(g)>0.01)dir=norm(g);}}
       if(dir){c.steer={dir,gain};first(w,'steer','🧠 感覚細胞と神経細胞をもつ体が、左右の鞭毛・筋肉の動きに差をつけて向きを変え、餌へ向かうようになった');}}}
   // 成長と再生: 蓄えを使って、設計図にある細胞を 1 つずつ作る（芽から育つ・かじられた所を作り直す）
   if(w.t%4===(c.id%4)&&cs.length<c.tpl.length&&c.e>0.3+n*0.015){if(grow(w,c)){c.e-=0.1;relink(c);}}
-  // 食作用（原生生物の捕食）: 光合成の少ない小さな体（2〜3 細胞）は、自分より細胞の少ない体（1〜2 細胞）を丸ごと飲み込める。
-  //   4 細胞以上の体は飲み込まれない（大きさが逃げ場）。単細胞の藻類はこうした捕食者のもとで数か月のうちに多細胞の群体へ進化する（Boraas et al. 1998; Herron et al. 2019）
+  // 食作用（原生生物の捕食）: 光合成の少ない小さな体（2〜3 細胞）は、自分より細胞の少ない体を丸ごと飲み込める。単細胞の藻類はこうした捕食者のもとで数か月のうちに多細胞の群体へ進化する（Boraas et al. 1998; Herron et al. 2019）
   if(c.phago>0)c.phago--;
-  if(!c.phago&&n>=2&&n<=3&&w.t%2===0&&!isPlantC(c)){
-    for(const o of w.clumps){if(o===c||!o.alive||!o.ctr||o.cells.length>=n||o.cells.length>2||len(sub(o.ctr,ctr))>c.R+o.R+0.6)continue;
+  //   大きな動物も、消化細胞があれば自分の細胞数の 1/4 までの生き物を丸ごと飲み込める（口の大きさで食べられる獲物が決まる: プランクトンの捕食者と獲物の大きさの比、Hansen et al. 1994）。
+  //   大きくなるほど食べられる相手が増え、獲物は大きくなるか、殻・毒をもつことで逃れる → 大きさと防御の軍拡競争
+  const gape=n<=3?n-1:(cs.some(x=>x.t==='digest')?Math.floor(n/4):0);
+  if(!c.phago&&gape>=1&&w.t%2===0&&!isPlantC(c)){
+    for(const o of w.clumps){if(o===c||!o.alive||!o.ctr||o.cells.length>gape||len(sub(o.ctr,ctr))>c.R+o.R+0.6)continue;
       if(o.cells.some(y=>y.t==='armor'||y.t==='toxin')&&w.rand()<0.7){c.phago=20;break;}   // 殻・毒は飲み込みにくい
-      o.alive=false;gain+=0.4+Math.max(0,o.e)*0.5;c.phago=30;c.phagoN=(c.phagoN||0)+1;w.stats.phago=(w.stats.phago||0)+1;
+      o.alive=false;gain+=0.25*o.cells.length+0.15+Math.max(0,o.e)*0.5;c.phago=n<=3?60:25;if(n>=4)c.kills=(c.kills||0)+1;if(n>=8)first(w,'engulf','🐋 大きな動物が、口に入る大きさの生き物を丸ごと飲み込んだ（大きいほど食べられる相手が増える）');c.phagoN=(c.phagoN||0)+1;w.stats.phago=(w.stats.phago||0)+1;
       first(w,'phago','🦠 食作用: 小さな生き物が、さらに小さな単細胞を丸ごと飲み込んだ（原生生物の捕食。4 細胞以上の体は飲み込まれない → 多細胞化をうながす）');break;}}
   // 捕食（肉食）: 消化・感覚・神経がそろった体は、自分よりずっと小さな動物（光合成の少ない体）の細胞をかじり取る。
   //   はじめからいる捕食者ではなく、体のつくりが整った系統から後になって現れる（大型の獲物を食べる捕食の最古の証拠はカンブリア紀前期: Bengtson 2002; Zhao et al. 2022）
@@ -463,6 +482,15 @@ function ecology(w,c){
           first(w,'graze','🐛 草食: 消化細胞をもつ塊が、植物（光合成する塊）をかじって食べた');break;}
         if(done)break;}
       if(done)break;}}
+  // 光合成でできた有機物の 15% は水にしみ出してスープになる（植物プランクトンの細胞外放出: Baines & Pace 1991）
+  if(photoG){gain+=photoG*0.85;if(w.soup){const i=soupIdx(w,ctr);w.soup[i]=Math.min(1.5,w.soup[i]+photoG*0.15*0.6);}}
+  // スープを食べる: 表面の消化細胞が細菌・有機物をこし取る。鞭毛の水流でこし取る水の量が増える（ろ過速度: Fenchel 1986）。
+  //   小さな体（1〜3 細胞）は、光合成細胞以外のどの細胞も食作用で少しずつ取り込める
+  if(w.soup){const si=soupIdx(w,ctr),C=w.soup[si],nfl=cs.filter(x=>x.t==='flagella').length,flow=1+0.25*Math.min(8,nfl+(n<=3?n:0));let up=0;
+    cs.forEach((x,i)=>{const surf=!c.nb||c.nb[i]<7;if(!surf)return;
+      if(x.t==='digest')up+=0.004;else if(n<=3&&x.t!=='photo')up+=0.002;else if(x.t==='stem')up+=0.0008;});
+    up*=C*flow;if(up>0){gain+=up;w.soup[si]=Math.max(0,C-up*0.6);}
+    c.cTrend=C-(c.lastSoup!=null?c.lastSoup:C);c.lastSoup=C;}
   // 餌を食べる: 消化細胞（未分化の細胞も少しだけ）が近くの餌を取り込む。鞭毛がつくる水流で取り込める範囲が広がる（ろ過食: Short et al. 2006）
   const nf=cs.filter(x=>x.t==='flagella').length,reach=1.4+Math.min(2,nf*0.25);
   for(let k=w.food.length-1;k>=0;k--){const f=w.food[k];
@@ -475,7 +503,7 @@ function ecology(w,c){
   c.e+=gain-cost;
   if(c.e<0){c.alive=false;w.stats.starved++;return;}
   // 寿命は体の大きさの 1/4 乗に比例して長くなる（Lindstedt & Calder 1981）。小さな生き物ほど世代が早く回る
-  const life=c.dna?600*Math.pow(Math.max(1,c.tpl.length),0.25):1300+n*20;
+  const life=c.dna?250*Math.pow(Math.max(1,c.tpl.length),0.25):1300+n*20;
   if(c.age>life){c.alive=false;w.stats.old++;}
 }
 
