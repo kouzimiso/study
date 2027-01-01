@@ -387,9 +387,12 @@ test('遺伝子の上限: 原核生物は小さく（体格≤0.06）、制限�
   assert(a[16]<=.06+1e-6&&a[4]<=.2+1e-6&&b[16]===g[16]&&b[4]===g[4],JSON.stringify([a[16],a[4],b[16],g[16]]));});
 test('大気の酸素の上限は地球史に沿う（大酸化イベント前はほぼ0、退屈な10億年は約1%、新原生代に上昇）',()=>{
   const c=Evo.o2Ceiling;assert(c(3.0e9)<.001&&Math.abs(c(1.5e9)-.01)<1e-9&&c(0.6e9)>c(0.8e9)&&c(0.5e9)>=.06&&c(0)>=.2,[c(3e9),c(1.5e9),c(0.8e9),c(0.6e9),c(0.5e9),c(0)].join(','));
-  // 段階4（酸素1.2%）は退屈な10億年（1%）には進めず、新原生代の酸化の後に進める
   // （段階3の時期は酸素の条件ではなく、系統の時計の待ち年数 REQ[3].wait で決まる）
-  assert(Evo.REQ[4].o2>c(1.5e9)&&Evo.REQ[4].o2<=c(0.7e9)&&Evo.REQ[3].wait>=1e8,'段階3・4の条件');});
+  assert(Evo.REQ[3].wait>=1e8,'段階3の待ち年数');
+  // 動物（段階4）に要る酸素は現在の1〜4%（Mills et al. 2014）で、大酸化の後ならすでに足りる。時期は待ち年数で決まる
+  assert(Evo.REQ[4].o2>=.0021&&Evo.REQ[4].o2<=.0084&&Evo.REQ[4].o2<=c(1.5e9)&&Evo.REQ[4].wait>=1e8,'段階4の条件');
+  // カンブリア爆発（段階6）は、新原生代に酸素が増えるまで起きない
+  assert(Evo.REQ[6].o2>c(0.7e9)&&Evo.REQ[6].o2<=c(0.54e9),'段階6の条件');});
 test('到達した段階の特徴は失われない（動物は到達済みの段階の条件を遺伝子の下限として保つ）',()=>{
   const g=genome({1:.05,4:.05,3:.1,9:.1,7:.05});Evo.constrain(g,6);
   assert(g[1]>=.45&&g[4]>=.4&&g[3]>=.6&&g[9]>=.5&&g[7]>=.45,'下限が効かない: '+[1,4,3,9,7].map(k=>g[k].toFixed(2)).join(','));
@@ -422,10 +425,10 @@ test('系統の時計: toward は次の段階の条件の遺伝子を条件の�
   assert(Math.abs(g[1]-.3)<1e-6&&Math.abs(g[4]-.2)<1e-6,JSON.stringify([g[1],g[4]]));
   for(let k=0;k<6;k++)Evo.constrain(Evo.toward(g,4),4);
   assert(Evo.canAdvance(4,g,{O2:.03}),'寄せても条件に届かない');
-  assert(Evo.waitFor(0,g)===5e8&&Evo.waitFor(9,g)===Infinity,'待ち年数');});
+  assert(Evo.waitFor(0,g)===5e8&&Evo.waitFor(9,g)===Evo.REQ[10].wait&&Evo.waitFor(11,g)===Infinity,'待ち年数');});
 test('親のいない個体（自然発生）は原核生物から始まる',()=>{Evo.reset();const o={g:EREF()};Evo.assign(o,null,{O2:.2});assert(o.grade===0&&o.g[16]<=.06);Evo.reset();});
-test('植物の系統は シアノバクテリア→藻類→海藻→陸上植物（オゾン層＝酸素4%と陸が必要）',()=>{const p=genome({13:.95,14:.2});
-  assert(Evo.nextGrade(3,p)===7&&!Evo.canAdvance(3,p,{O2:.02,onLand:true})&&Evo.canAdvance(3,p,{O2:.05,onLand:true})&&!Evo.canAdvance(3,p,{O2:.05,onLand:false}));
+test('植物の系統は シアノバクテリア→藻類→海藻→陸上植物（オゾン層＝酸素0.8%と陸が必要）',()=>{const p=genome({13:.95,14:.2});
+  assert(Evo.nextGrade(3,p)===7&&!Evo.canAdvance(3,p,{O2:.005,onLand:true})&&Evo.canAdvance(3,p,{O2:.01,onLand:true})&&!Evo.canAdvance(3,p,{O2:.05,onLand:false}));
   assert(evoModel(p,4).plan==='seaweed','段階4の植物は海藻');});
 test('進化段階による繁殖様式: 単細胞〜群体は分裂、有羊膜類までは卵、植物は陸上植物から種子',()=>{const g=PRESETS.mouse.g(),p=PRESETS.plant.g();
   assert(Life.birthMode(g,1)==='fission'&&Life.birthMode(g,5)==='egg'&&Life.birthMode(g,8)==='egg'&&Life.birthMode(g,9)==='live'&&Life.birthMode(p,4)==='fission'&&Life.birthMode(p,7)==='seed');});
@@ -487,6 +490,17 @@ test('進化段階で現れる体制が限られる（段階4: 刺胞動物、6:
   ['4jellyfish','6fish','6crab','6trilobite','6shrimp','7frog','7insect','7centipede','8lizard'].forEach(x=>assert(seen[x],x+' が一度も現れない'));
   const nine={};for(let i=0;i<600;i++){const g=new Float32Array(24).map(()=>Math.random());nine[Evo.build(Evo.constrain(g,9),9).plan]=1;}
   ['bird','mammal','snake','turtle','crocodile','flower','cactus','dinosaur','butterfly','palm'].forEach(x=>assert(nine[x],'段階9で '+x+' が現れない'));},seeded(13)));
+test('霊長類（段階10）とヒト属（段階11）: 内温性の哺乳類の系統だけが進み、体制は霊長類・ヒトになる。植物は段階9まで',()=>{
+  assert(Evo.MAXG===11&&Evo.GRADES[10].name==='霊長類'&&Evo.GRADES[11].name==='ヒト属','段階の定義');
+  const m=genome({5:.7,4:.7,7:.6,2:.1,1:.7,13:.05,14:.05,23:.6}),rep=genome({5:.2,4:.7,7:.6,2:.1,1:.7,13:.05,14:.05}),env={O2:.21,landPlants:true,onLand:true};
+  assert(Evo.canAdvance(9,m,env)&&!Evo.canAdvance(9,rep,env),'霊長類へ進めるのは内温性の系統だけ');
+  assert(Evo.canLead(9,genome({5:.55,4:.5,7:.45,2:.1,13:.05,14:.05}),env)&&!Evo.canLead(9,rep,env),'時計の候補は遺伝子の値を問わないが、前提の系統は問う');
+  assert(Evo.isLead(10)&&Evo.isLead(11)&&!Evo.isLead(9),'霊長類・ヒト属は一つの系統');
+  assert(Evo.build(m,10).plan==='primate'&&Evo.build(m,11).plan==='human','体制: '+Evo.build(m,10).plan+' / '+Evo.build(m,11).plan);
+  const h=Evo.constrain(genome({4:.1,5:.1,23:.1,13:.05,14:.05}),11);assert(h[4]>=.75&&h[5]>=.65&&h[23]>=.5,'ヒト属の下限');
+  const p=genome({13:.9,14:.5});assert(Evo.nextGrade(7,p)===9&&Evo.nextGrade(9,p)===9,'植物は段階9まで');
+  assert(Life.birthMode(m,10)==='live'&&Life.birthMode(m,11)==='live','霊長類・ヒト属は胎生');
+  ['primate','human'].forEach(k=>{const b=CreatureEngine.build(m,{arch:k});assert(b.strokes.length>4&&CreatureEngine.PLAN_NAMES[k],k+' の体が組み立てられない');});});
 
 group('CellGenesis（細胞から生命へ）— 内部共生・多細胞化・分業・個体の誕生・ゲームへの取り込み');
 {

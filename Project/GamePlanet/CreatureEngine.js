@@ -151,7 +151,7 @@ const PLAN_NAMES={microbe:'微生物',seaweed:'海藻',grass:'草',plant:'植物
    体制（アーキタイプ）— 遺伝子の組み合わせと進化段階から、実在の動植物群に対応する姿を選ぶ
    ・grade（Evolution.js の進化段階）を渡すと、その段階で現れうる体制だけから選ぶ
      （刺胞動物は段階4、カンブリアの魚・節足動物・軟体動物・棘皮動物は6、陸の両生類・昆虫・クモは7、
-       最初の有羊膜類＝トカゲ型は8、ヘビ・カメ・ワニ・鳥・哺乳類は9）
+       最初の有羊膜類＝トカゲ型は8、ヘビ・カメ・ワニ・鳥・哺乳類は9、霊長類は10、ヒトは11）
    ・grade を省略すると制限なし（遺伝子だけで選ぶ）
    ============================================================ */
 const ARCH={
@@ -164,7 +164,7 @@ const ARCH={
   insect:{name:'昆虫'},butterfly:{name:'チョウ'},spider:{name:'クモ'},scorpion:{name:'サソリ'},centipede:{name:'ムカデ'},
   frog:{name:'カエル'},salamander:{name:'イモリ・サンショウウオ'},
   lizard:{name:'トカゲ'},snake:{name:'ヘビ'},turtle:{name:'カメ'},crocodile:{name:'ワニ'},dinosaur:{name:'恐竜（獣脚類）'},bird:{name:'鳥'},
-  mammal:{name:'哺乳類'},whale:{name:'クジラ'},
+  mammal:{name:'哺乳類'},whale:{name:'クジラ'},primate:{name:'霊長類'},human:{name:'ヒト'},
   seaweed:{name:'海藻'},moss:{name:'コケ'},grass:{name:'草'},fern:{name:'シダ'},tree:{name:'樹木'},palm:{name:'ヤシ'},flower:{name:'花'},cactus:{name:'サボテン'},mushroom:{name:'キノコ'},
 };
 function geneFeatures(g){
@@ -226,15 +226,20 @@ function chooseArch(g,grade){
     return 'insect';};
   if(G===7)return arthro()||(f.seg>0.55||(f.size<0.4&&f.motor<0.5)?'salamander':'frog');
   if(G===8)return arthro()||'lizard';
+  // 段階10・11 は系統そのものが霊長類・ヒト属（Evolution.js の条件で内温性の哺乳類の系統だけが達する）
+  if(G>=11)return 'human';
+  if(G===10)return 'primate';
   // 段階9以上（制限なし）
   const amniote=()=>{
-    if(f.motor>0.8&&f.size<0.45&&f.neural>0.45)return 'bird';              // 飛ぶには非常に高い運動能力が要る
+    const endo=g[5]>0.5;                                                  // 内温性（神経維持が高い）。Life.endothermy と同じ遺伝子
+    if(f.size<0.45&&f.motor>0.8&&(f.neural>0.45||endo))return 'bird';   // 飛ぶには高い運動能力と小さな体が要る
     if(f.aqua>0.6&&f.size>0.5&&f.neural>0.45&&g[5]>0.5)return 'whale';   // 海に戻った大型の哺乳類
-    if(f.neural>0.45&&g[5]>0.55)return 'mammal';                    // 内温性（神経維持が高い）は哺乳類
-    if(f.size>0.65&&f.jaw>0.55&&f.motor>0.45&&f.aqua<0.35)return 'dinosaur';   // 大型・二足の捕食者
+    if(endo)return 'mammal';                          // 内温性で神経の発達したものは哺乳類
+    if(f.size>0.6&&f.jaw>0.45&&f.motor>0.45&&f.aqua<0.35)return 'dinosaur';   // 大型・二足の捕食者
     if(f.armor>0.6&&f.motor<0.5)return 'turtle';
     if(f.jaw>0.5&&f.size>0.55&&f.aqua>0.35)return 'crocodile';
-    if(f.limbs<0.22||(f.seg>0.72&&f.size<0.6))return 'snake';
+    // 脚をなくすのは例外（脚の値は運動・体格から導かれ、低くなりやすい。以前は 0.22 未満で、現在の動物の6割がヘビになっていた）
+    if((f.limbs<0.08&&f.seg>0.4)||(f.seg>0.72&&f.size<0.6))return 'snake';
     return 'lizard';};
   if(!any)return arthro()||amniote();
   // 制限なし: 遺伝子だけで、水中・放射・節足・両生・脊椎動物を選び分ける
@@ -317,6 +322,11 @@ function buildModelMorpho(g,opt){
     case'bird':F.shape='bird';sessility=0;radiality=0;limbPairsEst=1;uprightness=0.75;elongation=0.35;aquaticOnly=Math.min(aquaticOnly,0.3);F.noEars=1;F.noTeeth=1;F.integ='feather';F.skin=2;F.legRMul=0.5;F.legLenMul=1.05;F.tailLen=0.45;F.skipDiv=1;
       F.fly=motor>0.55&&g[16]<0.6;break;
     case'mammal':sessility=0;radiality=0;limbPairsEst=2;uprightness=Math.min(uprightness,0.35);parasagittalBias=Math.max(parasagittalBias,0.7);aquaticOnly=Math.min(aquaticOnly,0.3);F.integ='hair';F.noWhisker=0;F.skin=2;break;
+    // 霊長類: 物をつかむ手足、長い尾、やや起きた胴。ヒト: 直立二足、尾なし、大きな頭、長い脚
+    case'primate':sessility=0;radiality=0;limbPairsEst=2;uprightness=0.5;parasagittalBias=Math.max(parasagittalBias,0.7);aquaticOnly=Math.min(aquaticOnly,0.3);elongation=Math.min(elongation,0.45);
+      F.integ='hair';F.skin=2;F.tailLen=1.3;F.tailR=0.6;F.headMul=1.15;F.foreMul=1.15;F.legLenMul=1.1;F.skipDiv=1;col=hsl2rgb(24+h1*14,0.35,0.24+h2*0.16);break;
+    case'human':sessility=0;radiality=0;limbPairsEst=2;uprightness=0.95;F.tilt=1.25;parasagittalBias=0.95;aquaticOnly=Math.min(aquaticOnly,0.3);elongation=Math.min(elongation,0.4);
+      F.integ='hair';F.skin=2;F.noTail=1;F.headMul=1.25;F.hindMul=1.35;F.foreMul=0.85;F.legLenMul=1.2;F.skipDiv=1;col=hsl2rgb(22+h1*10,0.4,0.42+h2*0.22);break;
     case'jellyfish':col=hsl2rgb([200,320,280,30][Math.floor(h1*4)],0.45,0.72);F.skin=0;break;
     // ---- 追加の体制 ----
     case'trilobite':sessility=0;radiality=0;limbPairsEst=5;uprightness=0;elongation=0.4;F.noTail=1;F.noEars=1;F.noTeeth=1;F.shape='trilobite';F.skipDiv=1;F.integ='none';F.skin=3;
@@ -570,7 +580,7 @@ function buildModelMorpho(g,opt){
     out.organs.push({type:'head',p:headP.slice(),dir:[1,0,0],size:size*0.46*(A==='turtle'?0.7:A==='snake'?0.8:A==='frog'?1.25:1)*F.headMul,depth:0});
     // 眼: 脊椎動物・頭足類・節足動物は一対、蠕虫などは神経しだい
     const pairEyed=['fish','shark','frog','salamander','lizard','snake','turtle','crocodile','bird','mammal','octopus','insect','crab',
-      'trilobite','shrimp','squid','ray','eel','scorpion','butterfly','dinosaur','whale'].includes(A);
+      'trilobite','shrimp','squid','ray','eel','scorpion','butterfly','dinosaur','whale','primate','human'].includes(A);
     const eN=pairEyed?2:(neural>0.9?2:(neural>0.4?1:0));
     for(let e=0;e<eN;e++){const yy=eN===1?0:(e?1:-1);
       out.organs.push({type:'eye',p:[headP[0]+size*0.32,headP[1]+yy*size*0.28,headP[2]+size*0.22],

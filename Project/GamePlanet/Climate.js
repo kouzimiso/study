@@ -19,6 +19,9 @@
 //     ocean  水の量（地球の現在の地形で海が占める割合に換算） outgas 火山活動の強さ
 //     seed   地形（プレート配置）の乱数の種
 //
+//   ・海のある星が宇宙へ逃がせる赤外には上限がある。吸収する日射がこれを超えると、海がすべて蒸発するまで暖まり続ける
+//     （暴走温室。Nakajima et al. 1992; Leconte et al. 2013）。水蒸気は上空で壊れて水素が宇宙へ逃げ、星は海を失う（金星）
+//
 //   単純化している点: 緯度方向は平均気温からの決まった分布で与える（熱輸送は解かない）。
 //   雲・水蒸気は係数 A, B に含める。季節・自転・地軸の傾きは扱わない。
 // ================================================================
@@ -45,10 +48,12 @@ const Climate=(function(){
   let P=PLANETS[0],useHistory=true;   // useHistory: 星の history（史実の出来事）を起こすか
   // T: 地表の全球平均気温（マグマの熱を含む） Tgh: 収支だけの気温 ice: 氷に覆われた割合
   const S={pCO2:10,T:1200,Tgh:40,ice:0,alb:.3,D:45,magma:1200,Tboil:160,flux:1,lum:.71,snowball:false,
+           water:1,runaway:false,      // water: 残っている水（はじめの量=1） runaway: 暴走温室の最中か
            landFrac:.3,landBio:0,ch4:.55,weather:0,weatherLand:0,outgas:1,wBoost:1,dF:0};
 
   // 恒星の明るさ（Gough 1981）。simY は「何年前か」（負は未来）
-  function luminosity(simY){return P.starL/(1+.4*(simY/1e9)/4.57);}
+  // 小さく暗い恒星ほど寿命が長く、ゆっくり明るくなる（明るさ ∝ 質量^4 → 寿命 ∝ 質量/明るさ = 明るさ^-0.75）
+  function luminosity(simY){return P.starL/Math.max(.3,1+.4*(simY/1e9)/4.57*Math.pow(P.starL,.75));}
   function magmaHeat(simY){return 1200*Math.exp(-Math.max(0,4.6e9-simY)/30e6);}
   function forcingCO2(p){const x=Math.log(Math.max(p,1e-7)/C0);return 5.35*x+(x>0?.5*x*x:0);}
   // ゲーム内の CH4（0.02〜0.55）を ppm に換算: 太古代で約1000ppm、現在で約1ppm
@@ -60,9 +65,19 @@ const Climate=(function(){
   // 極の氷は日射が弱いので効きが小さく、低緯度まで広がるほど強く効く
   // 一次の係数は敏感: .14 では地球は一度も凍らず、.26 では凍結から抜けられなくなる
   function albedo(f){return ALB0+.20*f+.26*f*f;}
-  function balance(T,flux,F){return (S0*flux/4*(1-albedo(iceFrac(T)))+F-A)/B;}
+  // 暴走温室: 海のある星が逃がせる赤外の上限。氷のない地球が今の1.10倍の光を受けたとき（約10億年後）に超える値（Leconte et al. 2013）
+  const OLR_MAX=S0/4*1.10*(1-ALB0);
+  const T_STEAM=900;             // 海がすべて水蒸気になった大気の地表（℃）
+  const TAU_ESC=1.5e8;           // 暴走温室のあいだに水が宇宙へ失われる時間（年）
+  const absorbed=(T,flux)=>S0*flux/4*(1-albedo(iceFrac(T)));
+  // 上限に近づくと、水蒸気が増えて気温の上がり方が急になる（現在の地球で0）。氷の量ではなく日射で決める:
+  // 吸収量で決めると氷の増減と互いに強め合い、暖かくなるはずの時代に急に全球凍結した
+  function vapour(flux,ice){const x=clamp((flux-1)/.10,0,.9);return S.water>0?5*x/(1-x)*(1-ice):0;}
+  // 乾いた星の厚い CO2 大気の温室効果。金星（92気圧・約460℃）に合わせた値
+  const dryHeat=()=>4.5*S.pCO2*(1-S.water);
+  function balance(T,flux,F){const a=absorbed(T,flux);return (a+F-A)/B+vapour(flux,iceFrac(T))+dryHeat();}
   // 前回の気温から出発して収支のつり合う気温を探す（凍結・解凍のどちらの解に落ちるかは履歴で決まる）
-  function solveT(flux,F,T0){let T=clamp(T0,-120,400);for(let k=0;k<60;k++){T+=.4*(balance(T,flux,F)-T);}return T;}
+  function solveT(flux,F,T0){let T=clamp(T0,-120,500);for(let k=0;k<60;k++){T+=.4*(balance(T,flux,F)-T);}return T;}
 
   // 風化（CO2 の吸収）。現在の地球で1。陸の風化（陸の広さ・生物・CO2・気温）+ 海底の風化
   function weathering(p,T,ice){
@@ -94,12 +109,17 @@ const Climate=(function(){
     S.outgas=P.outgas*Math.exp(Math.max(0,simY/1e9)/3);          // 昔ほど地球内部が熱く、火山が活発
     S.Tboil=Math.min(340,100+28*Math.log(1+S.pCO2));              // 気圧が高いほど沸点が上がる
     const F=forcingCO2(S.pCO2)+forcingCH4(S.ch4)+S.dF;
-    S.Tgh=solveT(S.flux,F,S.Tgh);S.T=S.Tgh+S.magma;
+    S.Tgh=solveT(S.flux,F,S.Tgh);
+    const a=absorbed(S.Tgh,S.flux);
+    S.runaway=S.water>0&&a>OLR_MAX*(S.runaway?.95:1);              // 一度暴走すると、光が少し弱まったくらいでは戻らない
+    if(S.runaway){S.Tgh=Math.max(S.Tgh,T_STEAM*Math.sqrt(S.water));
+      if(dY>0){S.water*=Math.exp(-dY/TAU_ESC);if(S.water<.01)S.water=0;}}
+    S.T=S.Tgh+S.magma;
     S.ice=S.magma>50?0:iceFrac(S.Tgh);S.alb=albedo(S.ice);S.D=gradient(S.Tgh);
     S.snowball=S.ice>.9;
-    S.weatherLand=S.T<S.Tboil?landWeathering(S.pCO2,S.Tgh,S.ice):0;
+    S.weatherLand=S.water>0&&S.T<S.Tboil?landWeathering(S.pCO2,S.Tgh,S.ice):0;
     if(dY>0){
-      const wet=S.T<S.Tboil;                                       // 液体の水がなければ風化は起きない
+      const wet=S.water>0&&S.T<S.Tboil;                                       // 液体の水がなければ風化は起きない
       // 火山が出せる量の上限（bar）。全球凍結中は氷の下の海にも溶けるので、大気にたまるのは遅い
       const maxUp=6e-8*S.outgas*dY*(S.snowball?.6:1);
       let next;
@@ -120,17 +140,21 @@ const Climate=(function(){
   function iceAt(T){return clamp((-8-T)/6,0,1);}
   // 光合成に使える光（現在の地球で約1.08）。水蒸気の厚い大気は光を通さない
   function light(){return 1.08*S.flux*(1-clamp((S.T-80)/120,0,1));}
+  // CO2 が薄いと光合成が落ちる（CO2 飢餓。現在の地球で1）。陸の植物は150ppm で弱り始め、10ppm で育たなくなる
+  //（Caldeira & Kasting 1992）。海の藻類は CO2 を濃縮する仕組みをもつので、50ppm まで弱らない
+  function co2Land(){return clamp((S.pCO2-1e-5)/1.4e-4,0,1);}
+  function co2Sea(){return clamp(S.pCO2/5e-5,0,1);}
   // ゲーム内の CO2 の単位（0.05〜0.95）: 10ppm → 0.05、1bar → 0.95 の対数目盛り
   function co2Game(){return clamp(.05+.9*(Math.log10(S.pCO2)+5)/5,.05,.95);}
   function co2Label(){const p=S.pCO2;return p>=.1?p.toFixed(1)+'気圧':p>=.001?(p*100).toFixed(1)+'%':Math.round(p*1e6)+'ppm';}
   function reset(planet,simY){
     if(planet)P=planet;
     if(P.history)P.history.forEach(h=>{h.froze=h.done=false;});
-    Object.assign(S,{pCO2:10,Tgh:40,ice:0,snowball:false,landFrac:.3,landBio:0,ch4:.55,wBoost:1,dF:0});
+    Object.assign(S,{pCO2:10,Tgh:40,ice:0,snowball:false,water:P.ocean>0?1:0,runaway:false,landFrac:.3,landBio:0,ch4:.55,wBoost:1,dF:0});
     step(0,simY==null?4.6e9:simY);
   }
   reset();
-  return{PLANETS,S,step,reset,tempAt,iceAt,light,co2Game,co2Label,luminosity,iceFrac,
+  return{PLANETS,S,step,reset,tempAt,iceAt,light,co2Land,co2Sea,co2Game,co2Label,luminosity,iceFrac,
          get planet(){return P;},get useHistory(){return useHistory;},set useHistory(v){useHistory=!!v;}};
 })();
 if(typeof module!=='undefined')module.exports=Climate;

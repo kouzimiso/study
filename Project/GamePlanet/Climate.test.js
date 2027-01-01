@@ -31,4 +31,14 @@ C.PLANETS.forEach(p=>{const r=run(p,true);
     check('7.2〜6.3億年前に全球凍結する（風化の増加）',cnt(7.2e8,6.3e8)>0,span(7.2e8,6.3e8)+' '+cnt(7.2e8,6.3e8)+'百万年');
     check('6億年前以降は凍結しない',cnt(6.0e8,-5e8)===0,cnt(6.0e8,-5e8)+'百万年');
   }});
-console.log(fail?`\n${fail}件が範囲外`:'\n地球の値はすべて想定の範囲内');process.exit(fail?1:0);
+// ---- 暴走温室・海の喪失・CO2 飢餓・恒星の寿命 ----
+function until(id,end){const p=C.PLANETS.find(x=>x.id===id);C.reset(p,4.6e9);let hot=null,dry=null;
+  for(let y=4.6e9;y>end;y-=2e6){const s=C.step(2e6,y,{landFrac:1-p.ocean,landBio:y<4.5e8?.3:.05,ch4:y>2.4e9?.55:.02});if(hot==null&&s.runaway)hot=y;if(dry==null&&s.water===0)dry=y;}
+  return{hot,dry,T:C.S.T,land:C.co2Land()};}
+const ga=v=>v==null?'なし':(v/1e9).toFixed(2)+'Ga';
+{const e=until('earth',0);check('地球は現在まで暴走温室にならない',e.hot==null,ga(e.hot));check('現在の地球の植物は CO2 不足でない',e.land===1,e.land.toFixed(2));
+ const f=until('earth',-2.5e9);check('地球は 8〜15億年後に暴走温室になる',f.hot<-8e8&&f.hot>-1.5e9,ga(f.hot));check('その後 海を失う',f.dry!=null&&f.dry<f.hot,ga(f.dry));
+ const c=until('calda',0);check('カルダは歴史の後半に暴走温室になり、現在は海がなく灼熱',c.hot<2.3e9&&c.hot>0&&c.dry>0&&c.T>300,ga(c.hot)+' → 海なし '+ga(c.dry)+' → '+c.T.toFixed(0)+'℃');
+ const g=until('frigia',0);check('寒いフリギアは暴走しない',g.hot==null,ga(g.hot));
+ const rate=id=>{C.reset(C.PLANETS.find(x=>x.id===id),0);return C.luminosity(0)/C.luminosity(4.6e9);};const re=rate('earth'),rr=rate('rubra');check('暗い恒星はゆっくり明るくなる',rr<re,'ルブラ '+rr.toFixed(2)+'倍 / 太陽 '+re.toFixed(2)+'倍');}
+console.log(fail?`\n${fail}件が範囲外`:'\n地球の値はすべて想定の範囲内（ほかの星の確認も合格）');process.exit(fail?1:0);

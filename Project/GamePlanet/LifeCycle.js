@@ -50,7 +50,7 @@ function dist(a,b){const du=wrapD(b.u-a.u),dv=b.v-a.v;return Math.sqrt(du*du+dv*
 //   単細胞〜群体（0〜2）は分裂、動物は有羊膜類（8）までは卵生、胎生はそれ以降。植物は陸上植物（7〜）になってから種子
 function birthMode(g,grade){
   if(trophic(g)==='plant')return grade!=null&&grade<7?'fission':'seed';
-  if(grade!=null){if(grade<=2)return 'fission';if(grade<=8)return 'egg';}
+  if(grade!=null){if(grade<=2)return 'fission';if(grade<=8)return 'egg';if(grade>=10)return 'live';}   // 霊長類・ヒト属は胎生
   if(rStage(g).st===0)return 'fission';
   // 神経・体格が大きく陸生ほど胎生寄り。水棲・小型・装甲（節足動物的）は卵生寄り
   const vivi=g[4]*.3+g[5]*.25+g[16]*.3+(1-g[20])*.2+g[7]*.1-g[2]*.15;
@@ -144,8 +144,8 @@ function develop(o,dt,tr,env){
     return true;
   }
   if(o.stage==='juv'){
-    // 成長はエネルギーを消費。飢えていると成長が止まる
-    if(o.e>.22){const r=1/devTime(o.g);o.dev+=r*dt*(o.e>.6?1.2:.7);o.e-=r*dt*.35;}
+    // 成長はエネルギーを消費。飢えていると成長が止まる。env.grow: 内温性と気温による成長の速さ（ゲーム本体が渡す）
+    if(o.e>.22){const r=(env.grow!=null?env.grow:1)/devTime(o.g);o.dev+=r*dt*(o.e>.6?1.2:.7);o.e-=r*dt*.35;}
     // 寿命時間でも成熟（高速再生時の整合）
     o.dev=Math.max(o.dev,Math.min(1,o.age/(tr.life*.18)));
     // 幼体の偶発的な死（病気・事故・環境）: (1-dev)^2 に比例。小さく生まれた子ほど死にやすい（Smith & Fretwell 1974）
@@ -167,14 +167,17 @@ function geneDist(a,b){let s=0;for(let i=0;i<24;i++)s+=Math.abs(a[i]-b[i]);retur
 const sameSpecies=(a,b)=>(a.sp!=null&&b.sp!=null)?a.sp===b.sp:geneDist(a.g,b.g)<.1;
 const CROWD_R=.03;
 // 周囲の同種・同じ栄養段階の他種の数を数えて o._nSame / o._nOther に入れる（0.5秒ごと）
-function crowding(o,orgs,dt){
+// gf（省略可）: 個体を暮らし方の組（ギルド）に分ける関数。同じ栄養段階の隣人を、同じ組 o._nG と違う組 o._nX に分けて数える
+function crowding(o,orgs,dt,gf){
   o._crT=(o._crT||0)-dt;if(o._crT>0)return;o._crT=.45+Math.random()*.15;
-  const tc=trophic(o.g);let same=0,other=0;
+  const tc=trophic(o.g);let same=0,other=0,nG=0,nX=0;const go=gf?gf(o):0;
   // 肉食動物は縄張りを持つので、同種どうしが干渉しあう範囲が広い（縄張り制による密度調節）
   const R=tc==='carnivore'?CROWD_R*2.2:CROWD_R;
   for(let j=0;j<orgs.length;j++){const q=orgs[j];if(q===o||!q.alive||q.stage==='egg')continue;
     const du=Math.abs(wrapD(q.u-o.u));if(du>R)continue;const dv=Math.abs(q.v-o.v);if(dv>R||du*du+dv*dv>R*R)continue;
-    if(sameSpecies(o,q))same++;else if(trophic(q.g)===tc)other++;}
+    const st=trophic(q.g)===tc;if(sameSpecies(o,q))same++;else if(st)other++;
+    if(gf&&st){if(gf(q)===go)nG++;else nX++;}}
+  o._nG=nG;o._nX=nX;
   o._nSame=same;o._nOther=other;
 }
 // 代謝の型: 神経維持（g[5]）が低い種は外温性（変温）、高い種は内温性（恒温）。
@@ -188,9 +191,10 @@ function metabolicFactor(g){return .55+.45*endothermy(g);}
 //   中間の大きさのジェネラリストはどちらも食べられるが、どちらも専門家ほど上手くない（凹型のトレードオフ）
 function dietWeights(g){const s=g[16];return{fine:1.6*Math.pow(1-s,1.2),coarse:1.6*Math.pow(s,1.2)};}
 // 餌の取り分（種内競争 0.18 ＞ 種間競争 0.03）
-function foodFactor(o){return 1/(1+.18*(o._nSame||0)+.03*(o._nOther||0));}
+function foodFactor(o,k){k=k||1;return 1/(1+.18*k*(o._nSame||0)+.03*(o._nOther||0));}
 // 過密による病気の死亡率 [1/s]（同種が4個体を超えると急増。病原体は種ごとに違うので他種は巻き込まない）
-function diseaseRate(o){const n=o._nSame||0;return n>4?.01*Math.pow(n-4,1.3):0;}
+// k: 1個体が必要とする餌の倍率（内温動物は多くの餌が要るので、同じ頭数でも混み合いが強い。GamePlanet.html の ENDO_DENS）
+function diseaseRate(o,k){const n=(o._nSame||0)*(k||1);return n>4?.01*Math.pow(n-4,1.3):0;}
 
 // ---- 発見 — 捕食者が獲物に気づく確率（このステップ内） ----
 //   動いている獲物は見つかりやすく、背景に溶け込む効果は静止しているときに最大
