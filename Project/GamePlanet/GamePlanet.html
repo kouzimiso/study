@@ -90,7 +90,7 @@ canvas{display:block;position:fixed;top:0;left:0;touch-action:none}
   <div id="spd-row">
     <div style="display:flex;flex-direction:column;gap:4px;padding:4px 6px;width:100%">
       <div style="display:flex;align-items:center;gap:8px">
-        <label style="font-size:9px;color:#706050;white-space:nowrap;min-width:44px">速度<br><span style="color:#405040;font-size:7px">古代ほど速</span></label>
+        <label style="font-size:9px;color:#706050;white-space:nowrap;min-width:44px">速度<br><span style="color:#405040;font-size:7px" title="スライダーは速さの上限。生物の行動と進化の計算を先にするので、生物が増えて複雑になるほど時間の進みは遅くなる">古代ほど速</span></label>
         <input type="range" id="sl-spd" min="0" max="8" step="1" value="4"
           style="flex:1;accent-color:#ffaa44;height:4px">
         <span id="sl-spd-lbl" style="font-size:9px;color:#ffaa44;min-width:52px;text-align:right">×1万</span>
@@ -1773,7 +1773,7 @@ function simOrgs(dt){
       q.alive=false;q._cause='より複雑な生物に置き換わる';pend++;if(q.grade<=2){lowN--;if(pl)lowP--;}return true;}
     return false;};
   const rem=[];
-  const dYs=dt*curSpeed(),pLinMut=1-Math.exp(-dYs/LINEAGE_MUT),pLinAdv=1-Math.exp(-dYs/LINEAGE_ADV);   // この刻みで進む暦の年数と、系統の時計の確率
+  const dYs=dt*(tickRate!=null?tickRate:curSpeed()),pLinMut=1-Math.exp(-dYs/LINEAGE_MUT),pLinAdv=1-Math.exp(-dYs/LINEAGE_ADV);   // この刻みで進む暦の年数と、系統の時計の確率
   if(dYs>0){
     const cand={a:[],p:[]},top={a:-1,p:-1};
     // 霊長類・ヒト属（lead の段階）は、その系統が絶えていれば、時計がもう一度その段階を開く
@@ -3742,7 +3742,7 @@ function drawMicro(){
 
 // ---- View switching ----
 function setView(v){
-  view=v;
+  view=v;spdAch=-1;spdLim=false;
   document.getElementById('rv-bar').classList.toggle('show',v===V_REGION);
   document.getElementById('mv-bar').classList.toggle('show',v===V_MICRO);
   document.getElementById('btm').style.display=v===V_PLANET?'block':'none';
@@ -3891,7 +3891,7 @@ function updHUD(){
   const aN = Math.max(0, simY)/4.6e9, cool = 1-aN;
   const ep = getEpoch(simY);
   document.getElementById('ep').textContent=ep+(timeFrozen?' ⏸憑依':'');
-  document.getElementById('yr').textContent=formatClock(curSpeed())+'  ('+fmtY(simY)+')';
+  document.getElementById('yr').textContent=formatClock(shownSpeed())+'  ('+fmtY(simY)+')';
   document.getElementById('tp').textContent=Climate.S.T.toFixed(0)+'°C'+(Climate.S.ice>.2?'❄':'')+' 海'+(oceanFrac*100).toFixed(0)+'% CO₂'+Climate.co2Label()+' O₂'+(O2*100).toFixed(0)+'%'+(oceanFrac>.01?' 深海'+(Ocean.S.anoxic?'無酸素':'O₂'+Math.round(Ocean.S.deepO2*100)+'%')+' 海面'+(seaLevelM>=0?'+':'')+Math.round(seaLevelM)+'m':'')+(peakCluster>1?' 🔗'+peakCluster:'');
   document.getElementById('hc').textContent=organisms.length+'/'+colonies.length+'拠点';
   document.getElementById('gen').textContent=Genesis.S.alive||simY<=0?'':(Genesis.S.extinct?'☠ 生物は絶えた　':'')+'🧪 '+Genesis.label();
@@ -3899,7 +3899,7 @@ function updHUD(){
   document.getElementById('hm').textContent=(totalMB/(N*N)*100).toFixed(1)+'%';
   let np=0,nh=0,nc=0;organisms.forEach(o=>{const t=trophic(o.g);if(t==='plant')np++;else if(t==='carnivore')nc++;else nh++;});
   document.getElementById('he').textContent='🌿'+np+' 🦌'+nh+' 🦁'+nc;
-  const effS = curSpeed();
+  const effS = shownSpeed();
   // 速度表示: 年/秒 + リアル時間で完走予測
   let ssStr;
   if(effS>=1e9)       ssStr=(effS/1e9).toFixed(1)+'B年/秒';
@@ -3907,13 +3907,13 @@ function updHUD(){
   else if(effS>=1e3)  ssStr=(effS/1e3).toFixed(1)+'K年/秒';
   else                ssStr=effS.toFixed(1)+'年/秒';
   // 残り完走時間
-  const remainSec = simY / Math.max(effS, 0.001);
+  const remainSec = simY / Math.max(effS, 0.001) / (isLocal()?1:1-ALPHA);   // 惑星表示では現代に近づくほど遅くなるぶんを見込む
   let etaStr;
   if(remainSec<60)         etaStr=remainSec.toFixed(0)+'秒';
   else if(remainSec<3600)  etaStr=(remainSec/60).toFixed(0)+'分';
   else if(remainSec<86400) etaStr=(remainSec/3600).toFixed(1)+'時間';
   else                     etaStr=(remainSec/86400).toFixed(1)+'日';
-  document.getElementById('hs').textContent=paused?'停止':(ssStr+' (残'+etaStr+')');
+  document.getElementById('hs').textContent=paused?'停止':(ssStr+(simY>0?' (残約'+etaStr+')':'')+(spdLim?' 計算優先':''));
   document.getElementById('hap').textContent=Math.floor(CP).toLocaleString('en-US');
 }
 
@@ -4042,7 +4042,7 @@ document.getElementById('b-play').addEventListener('click',()=>{paused=false;doc
 document.getElementById('b-layer').addEventListener('click',()=>{layer=(layer+1)%5;terrainTextureDirty=true;document.getElementById('b-layer').textContent=['地形','温度','微生物','化学','酸素'][layer];});
 document.getElementById('b-reset').addEventListener('click',()=>{
   Evo.reset();Disturb.reset();Geo.reset();
-  simY=4.6e9;clkY=4600000000;clkF=0;futureY=0;realtimeMode=false;jumpSteps=0;ivT=0;document.getElementById('skip-ov').style.display='none';Milestones.reset();timeFrozen=false;possessed=null;paused=true;playerSpeed=SPD_VALS[4];{const _sl=document.getElementById("sl-spd");if(_sl){_sl.value=4;document.getElementById("sl-spd-lbl").textContent=SPD_LBLS[4];}}organisms.length=0;colonies.length=0;selOrg=null;CP=200;genMax=0;orgId=0;colId=0;knownSp.length=0;pendingNS=null;newSp.length=0;colonyMode=false;focusCol=null;
+  simY=4.6e9;clkY=4600000000;clkF=0;futureY=0;spdAch=-1;spdLim=false;realtimeMode=false;jumpSteps=0;ivT=0;document.getElementById('skip-ov').style.display='none';Milestones.reset();timeFrozen=false;possessed=null;paused=true;playerSpeed=SPD_VALS[4];{const _sl=document.getElementById("sl-spd");if(_sl){_sl.value=4;document.getElementById("sl-spd-lbl").textContent=SPD_LBLS[4];}}organisms.length=0;colonies.length=0;selOrg=null;CP=200;genMax=0;orgId=0;colId=0;knownSp.length=0;pendingNS=null;newSp.length=0;colonyMode=false;focusCol=null;
   MB.fill(0);VR.fill(0);FG.fill(0);OM.fill(0);PM.fill(0);
   O2=0;globalCO2=.95;globalCH4=.55;photoBiomass=0;photoProd=0;peakCluster=0;
   gameLog.length=0;for(const k in logStats)delete logStats[k];clusterTierFired={};
@@ -4128,10 +4128,52 @@ function setSpeedIdx(i){
   playerSpeed=SPD_VALS[i];
   const sl=document.getElementById('sl-spd');if(sl)sl.value=i;
   document.getElementById('sl-spd-lbl').textContent=SPD_LBLS[i];
-  spdLimT=0;spdAch=-1;
+  spdAch=-1;spdLim=false;
 }
 document.getElementById('sl-spd').addEventListener('input', e=>{ setSpeedIdx(+e.target.value); });
-let spdLimT=0,spdAch=-1;   // setSpeedIdx が初期化する（main 側の「計算優先」の自動減速は、表示ごとの時間の速さに統合して外した）
+// ---- 計算優先: 生物の行動と進化の計算を先にし、暦はそれに合わせて進める ----
+// 惑星表示では、生物を1刻み（BIO_SDT 秒ぶん）計算するごとに、暦は tickYears() 年までしか進めない。
+// スライダーがそれより速い進みを求めるときは、1フレームの刻みの数を増やす。SIM_MS 以内に計算しきれなければ、
+// 計算できた分だけ暦を進める（計算を飛ばさず、時間のほうを遅らせる）。
+// 以前は暦だけがスライダーどおりに進み、×1億では46億年が1秒足らずで過ぎて、海も生命も生まれなかった
+const BIO_SDT = .05, SIM_MS = 14;
+const PACE_MULT = 1e5;      // 1刻みで進める年数の基準。×10万で毎秒20刻みのときと同じ割合（地球の年代が合うことを確かめてある）
+const PACE_LOAD = 8;        // 生物の量（数×進化段階）がこの段階で埋まったとき、暦の進みを半分にする
+let tickRate = null;        // 計算中の刻みでの暦の進み（年/生物の秒）。刻みの外では null
+let spdAch = -1, spdLim = false;   // 実際の暦の進み（年/秒、ならした値）と、計算に合わせて遅らせているか
+// 生物の数が増え、体が複雑になるほど、暦をゆっくり進める
+function bioLoad(){ let s=0; organisms.forEach(o=>{ if(o.alive) s += 1+(o.grade||0); }); return s/(MAXO*PACE_LOAD); }
+function tickYears(){ return effectiveSpeed(simY, PACE_MULT)*BIO_SDT/(1+bioLoad()); }
+function shownSpeed(){ return spdAch>=0 && !paused ? spdAch : curSpeed(); }
+// 1フレームぶん進める。進んだ年数を返す
+function advanceWorld(dt){
+  if(!(dt>0)) return 0;   // 同じ時刻に2回呼ばれたとき（刻みの長さが0だと、暦の進みを割り算で求められない）
+  const local = isLocal(), bio = bioMul(), want = curSpeed()*dt;
+  const cap = local ? Infinity : tickYears();
+  const n = local ? Math.min(8, bio) : Math.max(1, Math.ceil(dt/BIO_SDT-1e-6), Math.ceil(want/cap-1e-6));
+  const sdt = local ? dt*bio/n : Math.max(dt/n, Math.min(BIO_SDT, want/cap*BIO_SDT/n));
+  const dY = want/n, t0 = Date.now(); let k = 0;   // 時刻は Date.now() で測る（performance.now は試験で差し替えられるため）
+  while(k<n){
+    tickRate = dY/sdt;
+    advanceClock(dY);
+    // 海と陸の作り直しも刻みに合わせる（画面の経過時間で作り直すと、速い再生で海ができるのが暦に間に合わない）。地域表示中は地形がほぼ変わらない
+    terrT += sdt;
+    if(!local && terrT > (tickRate>1e6 ? 1.5 : tickRate>1e4 ? .8 : .4)){ terrT = 0; genTerrain(); terrainTextureDirty = true; }
+    simMicrobes(sdt); simOrgs(sdt); simColonies(sdt); Disturb.step(sdt);
+    if(view===V_MICRO) simMV(sdt);
+    Geo.step(dY);
+    updateChemistry(sdt, tickRate);
+    checkEraEvents();
+    k++;
+    if(Date.now()-t0>=SIM_MS) break;
+  }
+  tickRate = null;
+  const done = dY*k;
+  const v = done/Math.max(dt,1e-4);
+  spdAch = spdAch<0 ? v : spdAch+(v-spdAch)*Math.min(1,dt*3);
+  spdLim = k<n ? true : spdLim && spdAch<curSpeed()*.9;
+  return done;
+}
 
 // sl-cap は廃止（HTML側も削除済み）。念のため存在チェック
 if(document.getElementById('sl-cap')){
@@ -5327,25 +5369,13 @@ function loop(){
     // CP: 1 day per in-game day
     // 惑星表示: 時代による加速つきの速度。地域・顕微鏡表示: リアルタイムの1〜16倍で、生物も同じ倍率の早送り
     const local    = isLocal(), bio = bioMul();
-    const effSpd   = curSpeed();
-    const yearsDelta = effSpd * dt;            // 実効速度(年/秒) × dt(秒)
+    const yearsDelta = advanceWorld(dt);       // 生物・地質・大気を計算し、計算できた分だけ暦を進める
     // インターバル表示: ゲーム内で5分見せたら暦を送る（憑依中はこのブロックに来ないので止まる）
     if(local && ivOn){ ivT += dt*bio; ivLabel(); if(ivT >= IV_SHOW) startJump(); }
     CP = Math.min(1e12, CP + yearsDelta * 365);   // 上限拡大：数千万規模のバラマキに対応
-    advanceClock(yearsDelta);                // 巨大整数カレンダーを進める
     // 公転・自転（昼夜と月位置）。高速再生では速く回る。地球の1年=EARTH_PERIODなど厳密さより見た目優先。
     earthAngle = (earthAngle + (yearsDelta/1) * 0.0006 + dt*0.05) % (Math.PI*2);
     moonAngle  = (moonAngle  + dt*0.6 + yearsDelta*0.00002) % (Math.PI*2);
-    terrT += dt;
-    const terrInterval = effSpd > 1e8 ? 3.0 : effSpd > 1e6 ? 1.5 : effSpd > 1e4 ? 0.8 : 0.4;
-    if(!local && terrT > terrInterval){ terrT=0; genTerrain(); terrainTextureDirty=true; }   // 地域表示中は地形がほぼ変わらないので作り直さない
-    const steps = local ? Math.min(8, bio) : effSpd > 1e9 ? 4 : effSpd > 1e7 ? 3 : effSpd > 1e5 ? 2 : 1;
-    const sdt = dt * bio / steps;
-    for(let s=0;s<steps;s++){simMicrobes(sdt);simOrgs(sdt);simColonies(sdt);Disturb.step(sdt);}
-    if(view===V_MICRO)for(let s=0;s<steps;s++)simMV(sdt);
-    Geo.step(yearsDelta);
-    updateChemistry(dt,effSpd);
-    checkEraEvents();
     periodicLog(dt);
     hudT+=dt;if(hudT>.3){hudT=0;updHUD();}
 
