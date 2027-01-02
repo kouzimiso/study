@@ -604,9 +604,14 @@ test('捕食者のエネルギー収支: 獲物がいなければ動き回って
 test('植物は一部をかじられても死なず、設計図どおりに再生する。子は小さな芽から設計図の大きさまで育つ',()=>{
   const w=F3.createWorld({seed:8,predators:0,initial:0,food:0,light:1});
   const c=F3.randomClump(w,20,'photo');w.clumps=[c];c.e=30;const N=c.tpl.length;
+  c.cells[10].t='stem';c.tpl[c.cells[10].k].t='stem';   // 再生には幹細胞が要る
   c.cells.splice(0,6);F3.relink(c);
   for(let i=0;i<600;i++)F3.step(w);
   assert(c.alive&&c.cells.length>=N-1,'再生 '+c.cells.length+'/'+N);assert(w.stats.regrown>=4,'regrown '+w.stats.regrown);
+  // 幹細胞のない体は、なくした細胞を作り直さない
+  const wn=F3.createWorld({seed:8,predators:0,initial:0,food:0,light:1,immigration:false});const d=F3.randomClump(wn,20,'photo');wn.clumps=[d];d.e=30;
+  d.cells.forEach(x=>{if(x.t==='stem'){x.t='photo';d.tpl[x.k].t='photo';}});const M=d.cells.length;d.cells.splice(0,6);F3.relink(d);
+  for(let i=0;i<300;i++)F3.step(wn);assert(wn.stats.regrown===0&&d.cells.length<=M-6,'幹細胞なしで再生した '+wn.stats.regrown);
   const w2=F3.createWorld({seed:9,predators:0,initial:0,food:0,light:1});const a=F3.randomClump(w2,24,'photo');w2.clumps=[a];a.e=40;a.age=200;
   let kid=null;for(let i=0;i<800&&!kid;i++){F3.step(w2);kid=w2.clumps.find(x=>x!==a);}
   assert(kid,'子が生まれない');const k0=kid.cells.length;assert(k0<kid.tpl.length*0.5,'芽が大きすぎる '+k0+'/'+kid.tpl.length);

@@ -52,7 +52,7 @@ function createWorld(opts){
   const seed=opts.seed!=null?opts.seed:(Math.random()*1e9)|0;
   // 水槽は広め（1辺 110 細胞分）。捕食者は遠くの獲物には気づかず、追いかけるにもエネルギーがいる
   const w={seed,rand:mulberry32(seed),t:0,env:opts.env||'water',L:opts.size||110,
-    founder:opts.founder||null,popMax:opts.pop||40,light:opts.light!=null?opts.light:0.6,foodN:opts.food!=null?opts.food:360,
+    founder:opts.founder||null,popMax:opts.pop||50,light:opts.light!=null?opts.light:0.6,foodN:opts.food!=null?opts.food:360,
     predMax:opts.predators!=null?opts.predators:0,immig:opts.immigration!==false,   // 外から来る捕食者（既定ではいない。捕食者は生き物の中から進化して現れる）
     clumps:[],food:[],preds:[],nextId:1,hall:[],events:[],stats:{born:0,eaten:0,starved:0,old:0,bites:0,grazed:0,regrown:0,predBorn:0,predStarved:0},firsts:{},noPred:0};
   const np=Math.min(w.predMax,Math.max(0,Math.ceil(w.predMax*0.6)));
@@ -135,7 +135,10 @@ function fitFrame(c){
 function grow(w,c){
   const cs=c.cells,have=new Set(cs.map(x=>x.k));if(have.size>=c.tpl.length)return false;
   const fr=fitFrame(c);if(!fr)return false;
+  // 再生（なくした細胞を作り直す）には幹細胞（未分化の細胞）が要る（プラナリアの新生細胞: Reddien & Sánchez Alvarado 2004）。発生の途中の成長は要らない
+  const canRegen=cs.some(x=>x.t==='stem')||cs.length<=3;
   for(const k of c.order){if(have.has(k)||!c.tadj[k].some(j=>have.has(j)))continue;
+    if(c.had.has(k)&&!canRegen)continue;
     const T=c.tpl[k],p=add(fr.rot(sub(T.p,fr.qc)),fr.pc);
     if(cs.some(o=>len(sub(o.p,p))<(o.r+T.r)*0.85))continue;
     cs.push({p,v:[0,0,0],t:T.t,r:T.r,k});
@@ -197,7 +200,10 @@ function randomClump(w,n,bias){
 //   4. 対称性: 左右相称（左右の位置情報を鏡に映す）か、放射相称（肢芽を体軸のまわりに等間隔に置く）
 //   体の細胞はみな同じ DNA をもち、位置によって違う型になる（細胞分化）。64 細胞以上の体は、生殖細胞がないと子を残せない（生殖細胞と体細胞の分業: Weismann; Kirk 2005; Michod 2007）
 const DNA={SIZE:0,AXIS:1,FLAT:2,POST:3,BILAT:4,SEG:5,LIMB:6,LLEN:7,LPOS:8,LN:9,COMPACT:10,FREQ:11,LATINH:12,GRN:13};
-const GRN_IN=6;   // [常にオン, 前後AP, 背腹DV, 表面, 体節の周期信号, 肢の遠位]
+// 位置の信号: [常にオン, 前後AP, 背腹DV, 表面, 体節の周期信号, 肢の遠位, 正中―側方ML, 頭部形成体, 体節の偶奇]
+//   頭部形成体: 前端から広がる信号（シュペーマンの形成体・頭部の組織化中心: Spemann & Mangold 1924）
+//   体節の偶奇: 1 節おきにオンになる信号（ショウジョウバエのペアルール遺伝子: Nüsslein-Volhard & Wieschaus 1980）→ 節ごとに違う型がくり返せる
+const GRN_IN=9;
 const DNA_LEN=DNA.GRN+TYPES.length*GRN_IN;
 function hashDNA(d){let h=2166136261;for(let i=0;i<d.length;i++){h^=Math.round(d[i]*997);h=Math.imul(h,16777619)>>>0;}return h;}
 function randomDNA(w,bias){
@@ -259,8 +265,10 @@ function develop(d){
   const depth=new Array(n).fill(-1),q=[];nb.forEach((k,i)=>{if(k<6){depth[i]=0;q.push(i);}});
   while(q.length){const a=q.shift();for(let j=0;j<n;j++)if(depth[j]<0&&len(sub(body[j].p,body[a].p))<2.4){depth[j]=depth[a]+1;q.push(j);}}
   const segF=d[DNA.SEG]<0.15?0:1+d[DNA.SEG]*4;
+  let ymx=0;body.forEach(x=>{ymx=Math.max(ymx,Math.abs(x.p[1]));});
   const sig=(p,dep,dist)=>{const ap=xmx>xmn?(p[0]-xmn)/(xmx-xmn):0.5,dv=zmx-zmn>1?(p[2]-zmn)/(zmx-zmn):0.5;
-    return[1,ap,dv,dep<=0?1:Math.exp(-dep),segF?0.5+0.5*Math.cos(6.283*segF*ap):0.5,dist];};
+    return[1,ap,dv,dep<=0?1:Math.exp(-dep),segF?0.5+0.5*Math.cos(6.283*segF*ap):0.5,dist,
+      Math.min(1,Math.abs(p[1])/(ymx+1)),Math.exp(-(1-ap)*5),segF?0.5+0.5*Math.cos(3.1416*segF*ap):0.5];};
   const cells=body.map((x,i)=>({p:x.p,s:sig(x.p,depth[i],0)}));
   // 肢芽: 体の表面の決まった前後位置から、細胞が外へ伸びる（近位→遠位）。左右相称なら左右一対、そうでなければ体軸のまわりに放射状
   let limbs=0;
@@ -365,13 +373,15 @@ function physics(w,c,dt){
   // 単細胞〜3 細胞の小さな体では、どの細胞も鞭毛をもち泳ぐ（単細胞の真核生物は、泳ぐ・食べる・光合成するを 1 個でこなす。
   //   分業は多細胞になってから: 鞭毛をもったままでは分裂しにくい「鞭毛の制約」Buss 1987; Margulis 1981）
   const gen=n<=3;
+  // 泳ぐ向き: 多細胞の体では、鞭毛・繊毛は体の前後軸にそろって後ろへ水をかき、体を前へ進める
+  //   （繊毛をもつ幼生・クシクラゲ・プラナリアの繊毛の協調した打ち方: Tamm 2014; Gilpin et al. 2020）。前後軸は発生で決まった体の x 軸
+  //   1〜3 細胞の体は、まっすぐ泳いでときどき向きを変える（走って転がる: Berg & Brown 1972）。濃度が上がっている間は向きを変えにくい
+  if(!c.runDir||w.rand()<((c.cTrend||0)>0?0.002:0.012))c.runDir=randDir(w.rand);
+  let fwd=c.runDir;
+  if(!gen&&c.tpl){const frF=fitFrame(c);if(frF)fwd=norm(frF.rot([1,0,0]));}
   for(let i=0;i<n;i++){const x=cs[i];if((x.t!=='flagella'&&!gen)||(c.nb&&c.nb[i]>=7))continue;
-    const o=sub(x.p,ctr),L=len(o);
-    // 1 細胞の体は、まっすぐ泳いでときどき向きを変える（走って転がる: Berg & Brown 1972）
-    // 濃度が上がっている間は向きを変えにくく、下がると変えやすい（大腸菌の化学走性と同じ: Berg & Brown 1972）
-    if(!c.runDir||w.rand()<((c.cTrend||0)>0?0.002:0.012))c.runDir=randDir(w.rand);
-    const u=L>0.3?mul(o,1/L):mul(c.runDir,-1);
-    let f=mul(u,-F_FLAG*burst*(x.t==='flagella'?1:0.5));
+    const o=sub(x.p,ctr);
+    let f=mul(fwd,F_FLAG*burst*(x.t==='flagella'?1:0.5));
     if(turnAx&&g>0){const tq=cross(o,f);f=mul(f,clamp(1+g*8*Math.sign(dot(tq,turnAx)),0.2,1.8));}
     F[i]=add(F[i],f);th=add(th,f);x._fa=f;}
   c.thrust=th;
@@ -443,7 +453,9 @@ function ecology(w,c){
         if(!dir&&w.soup){const g=[0,1,2].map(k=>{const a=ctr.slice(),b=ctr.slice();a[k]+=6;b[k]-=6;return soupAt(w,a)-soupAt(w,b);});if(len(g)>0.01)dir=norm(g);}}
       if(dir){c.steer={dir,gain};first(w,'steer','🧠 感覚細胞と神経細胞をもつ体が、左右の鞭毛・筋肉の動きに差をつけて向きを変え、餌へ向かうようになった');}}}
   // 成長と再生: 蓄えを使って、設計図にある細胞を 1 つずつ作る（芽から育つ・かじられた所を作り直す）
-  if(w.t%4===(c.id%4)&&cs.length<c.tpl.length&&c.e>0.3+n*0.015){if(grow(w,c)){c.e-=0.1;relink(c);}}
+  //   発生中の細胞の数は指数関数的に増える（どの細胞も分裂できる）ので、体が大きいほど一度に多くの細胞を作れる（約 1 割ずつ。蓄えしだい）
+  if(w.t%4===(c.id%4)&&cs.length<c.tpl.length&&c.e>0.3+n*0.015){let made=0;const k=Math.max(1,Math.floor(n*0.1));
+    for(let j=0;j<k&&c.e>0.3+cs.length*0.015;j++){if(!grow(w,c))break;c.e-=0.1;made++;}if(made)relink(c);}
   // 食作用（原生生物の捕食）: 光合成の少ない小さな体（2〜3 細胞）は、自分より細胞の少ない体を丸ごと飲み込める。単細胞の藻類はこうした捕食者のもとで数か月のうちに多細胞の群体へ進化する（Boraas et al. 1998; Herron et al. 2019）
   if(c.phago>0)c.phago--;
   //   大きな動物も、消化細胞があれば自分の細胞数の 1/4 までの生き物を丸ごと飲み込める（口の大きさで食べられる獲物が決まる: プランクトンの捕食者と獲物の大きさの比、Hansen et al. 1994）。
@@ -499,7 +511,9 @@ function ecology(w,c){
     for(const x of cs){if(x.t!=='digest'&&x.t!=='stem'&&!(genF&&x.t!=='photo'))continue;
       if(len(sub(f.p,x.p))<x.r+reach){gain+=x.t==='digest'?1.0:(x.t==='stem'?0.3:0.5);w.food.splice(k,1);c.eaten++;break;}}}
   // 分業の利益: 細胞の種類が多い体ほど、同じ細胞から多くのエネルギーを得る（Michod 2007 の凸型トレードオフ）
-  const kinds=new Set(cs.map(x=>x.t)).size;gain*=1+0.12*Math.max(0,Math.min(kinds,8)-1);
+  //   種類の数ではなく「細胞の種類の実効数」（割合も考えたシャノン多様度の指数）で数える。ほとんど 1 種類の体に数個だけ別の細胞が混ざっても、分業にはならない
+  {const tc={};cs.forEach(x=>{tc[x.t]=(tc[x.t]||0)+1;});let hh=0;for(const k in tc){const q_=tc[k]/n;hh-=q_*Math.log(q_);}
+    gain*=1+0.15*Math.max(0,Math.min(6,Math.exp(hh))-1);}
   c.e+=gain-cost;
   if(c.e<0){c.alive=false;w.stats.starved++;return;}
   // 寿命は体の大きさの 1/4 乗に比例して長くなる（Lindstedt & Calder 1981）。小さな生き物ほど世代が早く回る
