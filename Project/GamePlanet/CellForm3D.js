@@ -513,11 +513,11 @@ function ecology(w,c){
   // 分業の利益: 細胞の種類が多い体ほど、同じ細胞から多くのエネルギーを得る（Michod 2007 の凸型トレードオフ）
   //   種類の数ではなく「細胞の種類の実効数」（割合も考えたシャノン多様度の指数）で数える。ほとんど 1 種類の体に数個だけ別の細胞が混ざっても、分業にはならない
   {const tc={};cs.forEach(x=>{tc[x.t]=(tc[x.t]||0)+1;});let hh=0;for(const k in tc){const q_=tc[k]/n;hh-=q_*Math.log(q_);}
-    gain*=1+0.15*Math.max(0,Math.min(6,Math.exp(hh))-1);}
+    gain*=1+0.3*Math.max(0,Math.min(6,Math.exp(hh))-1);}   // 仕事を分け合う利益は大きい（分業の凸型トレードオフ: Michod 2007）
   c.e+=gain-cost;
   if(c.e<0){c.alive=false;w.stats.starved++;return;}
   // 寿命は体の大きさの 1/4 乗に比例して長くなる（Lindstedt & Calder 1981）。小さな生き物ほど世代が早く回る
-  const life=c.dna?250*Math.pow(Math.max(1,c.tpl.length),0.25):1300+n*20;
+  const life=c.dna?150*Math.pow(Math.max(1,c.tpl.length),0.25):1300+n*20;
   if(c.age>life){c.alive=false;w.stats.old++;}
 }
 
