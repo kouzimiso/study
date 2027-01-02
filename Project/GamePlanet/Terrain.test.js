@@ -23,4 +23,18 @@ for(const [seed,ocean] of CASES){
   check('経度0°の継ぎ目がない（端の差が内側の平均の3倍以内）',seam<=inner*3,'端 '+seam.toFixed(4)+' / 内側 '+inner.toFixed(4));
   check('変形の配列は開始時 0',g.DEFORM.every(v=>v===0));
 }
+// 4. 実際の地形の復元図（PaleoData.js）: 現在の地球の陸と海が実物と合うこと、ほかの星は海の面積が設定どおりで、地球とは違う形になること
+{const P=require('./PaleoData.js'),C=require('./Climate.js');
+  const mk=p=>T.create({N,seed:p.seed,ocean:p.ocean,earth:p.id==='earth',paleo:P});
+  const E=mk(C.PLANETS[0]);console.log('復元図の地形');
+  E.raw(0);const sl=E.levelFor(E.volNow*(1-.018)),land=(lat,lon)=>E.RAWH[Math.floor((.5-lat/180)*N)*N+Math.floor((.5+lon/360)*N)]>sl;
+  const L=[['サハラ',22,10],['シベリア',62,100],['アマゾン',-8,-60],['オーストラリア',-25,134],['カナダ',55,-105],['南極',-84,60]],S=[['太平洋',0,-150],['大西洋',30,-45],['インド洋',-25,80],['南大洋',-58,-130]];
+  check('現在の地球: 大陸6か所が陸、海4か所が海',L.every(a=>land(a[1],a[2]))&&S.every(a=>!land(a[1],a[2])),L.filter(a=>!land(a[1],a[2])).concat(S.filter(a=>land(a[1],a[2]))).map(a=>a[0]).join()||'一致');
+  check('現在の地球の海は 69〜75%',Math.abs(E.oceanAt(sl).area-.72)<=.03,(E.oceanAt(sl).area*100).toFixed(1)+'%');
+  const e0=Float32Array.from(E.RAWH);
+  for(const p of C.PLANETS.slice(1)){const g=mk(p);g.raw(0);const l=g.levelFor(g.volNow*(1-.018)),a=g.oceanAt(l).area;let same=0;for(let i=0;i<N*N;i++)if((g.RAWH[i]>l)===(e0[i]>sl))same++;
+    check(p.name+': 海が設定の ±2%・地球と違う配置',Math.abs(a-p.ocean)<=.02&&same/(N*N)<.9,(a*100).toFixed(1)+'% / 一致 '+(same/N/N*100).toFixed(0)+'%');}
+  const d=(t,u)=>{E.raw(t/4600);const a=Float32Array.from(E.RAWH);E.raw(u/4600);let s=0;for(let i=0;i<N*N;i++)s+=Math.abs(a[i]-E.RAWH[i]);return s/N/N;};
+  check('5.4億年前の境目で地形が飛ばない',d(539,541)<.02,d(539,541).toFixed(4));
+}
 console.log(fail?'\n'+fail+'件が不一致':'\n地形は切り出し前と一致');process.exit(fail?1:0);

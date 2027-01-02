@@ -30,7 +30,16 @@ const Climate=(function(){
     {id:'earth', name:'地球',   desc:'太陽から1天文単位。海が7割',            seed:42,  starL:1,   dist:1,    ocean:.70, outgas:1,
      // 史実の出来事（地球だけ）。from〜to は「何年前」。新原生代に超大陸が低緯度で分裂し、風化が急に強まって全球凍結した
      // （スターティアン 7.17〜6.60億年前、マリノアン 6.50〜6.35億年前。Hoffman et al. 1998; Rooney et al. 2015）
-     history:[{from:7.17e8,to:6.60e8,wBoost:8},{from:6.50e8,to:6.35e8,wBoost:8}]},
+     // 火山の CO2 と山の侵食のうつりかわり [百万年前, 火山の倍率, 風化しやすさの倍率]（現在=1）。プレートの配置と山脈は
+     // この星でたまたま起きたことなので、史実として与える。気温と CO2 はここから式で決まる。概略値: 白亜紀は海底の拡大が速く火山の CO2 が約2倍
+     // （Müller et al. 2022）、石炭紀〜ペルム紀はパンゲアの山脈、新生代はインドの衝突とヒマラヤの隆起で風化が強まった（Raymo & Ruddiman 1992）
+     tect:[[560,1,1],[540,1.5,1],[450,1.5,.9],[400,1.4,.9],[320,1,1.15],[290,.9,1.15],[250,1.1,.85],[200,1.2,.75],[150,1.3,.7],[100,1.8,.6],[50,1.6,.6],[34,1.25,.8],[15,1.1,.9],[5,1,1]],
+     // 顕生代の隕石と巨大噴火。起きたこと（原因）だけを書き、何が絶滅するかは生態系の計算に任せる
+     events:[{t:3.72e8,lip:3,name:'ヴィリュイ・トラップ'},{t:2.52e8,lip:6,name:'シベリア・トラップ'},{t:2.01e8,lip:4,name:'中央大西洋マグマ分布域'},
+             {t:6.63e7,lip:2.5,name:'デカン・トラップ'},
+             // 直径は10km級だが、有機物と硫黄の多い岩に落ち、煤（Kaiho & Oshima 2017）や硫酸の霧で長い冬になった → 生き残りやすさを下げる
+             {t:6.60e7,impact:0,base:.35,name:'チクシュルーブ'}],
+     history:[{from:7.17e8,to:6.60e8,wBoost:10},{from:6.50e8,to:6.35e8,wBoost:10}]},
     {id:'aqua',  name:'アクア', desc:'陸がほとんどない海洋惑星',              seed:7,   starL:1,   dist:1,    ocean:.94, outgas:1},
     {id:'arida', name:'アリダ', desc:'水が少ない乾いた惑星。海は盆地だけ',    seed:123, starL:1,   dist:1,    ocean:.22, outgas:1.2},
     {id:'frigia',name:'フリギア',desc:'恒星から遠い寒冷な星。活発な火山が凍結を防ぐ',seed:271, starL:1,   dist:1.15, ocean:.65, outgas:1.7},
@@ -49,11 +58,17 @@ const Climate=(function(){
   // T: 地表の全球平均気温（マグマの熱を含む） Tgh: 収支だけの気温 ice: 氷に覆われた割合
   const S={pCO2:10,T:1200,Tgh:40,ice:0,alb:.3,D:45,magma:1200,Tboil:160,flux:1,lum:.71,snowball:false,
            water:1,runaway:false,      // water: 残っている水（はじめの量=1） runaway: 暴走温室の最中か
-           landFrac:.3,landBio:0,ch4:.55,weather:0,weatherLand:0,outgas:1,wBoost:1,dF:0};
+           landFrac:.3,landBio:0,ch4:.55,weather:0,weatherLand:0,outgas:1,wBoost:1,dF:0,upl:1};
 
   // 恒星の明るさ（Gough 1981）。simY は「何年前か」（負は未来）
   // 小さく暗い恒星ほど寿命が長く、ゆっくり明るくなる（明るさ ∝ 質量^4 → 寿命 ∝ 質量/明るさ = 明るさ^-0.75）
   function luminosity(simY){return P.starL/Math.max(.3,1+.4*(simY/1e9)/4.57*Math.pow(P.starL,.75));}
+  // プレート運動の移り変わり → [火山の CO2 の倍率, 風化しやすさの倍率]
+  //   史実の年表（tect）のない星では、超大陸が集まって分かれる約4.5億年の周期（ウィルソンサイクル）で揺れる。時期は地形の種で決まる
+  function tectonics(simY){const m=simY/1e6,T=P.tect;
+    if(T&&useHistory){if(m>=T[0][0]||m<=T[T.length-1][0])return[1,1];
+      for(let i=1;i<T.length;i++)if(m>=T[i][0]){const a=T[i-1],b=T[i],k=(a[0]-m)/(a[0]-b[0]);return[a[1]+(b[1]-a[1])*k,a[2]+(b[2]-a[2])*k];}}
+    const ph=2*Math.PI*(m/450+(P.seed*.618)%1);return[1+.2*Math.sin(ph),1+.15*Math.sin(ph+2)];}
   function magmaHeat(simY){return 1200*Math.exp(-Math.max(0,4.6e9-simY)/30e6);}
   function forcingCO2(p){const x=Math.log(Math.max(p,1e-7)/C0);return 5.35*x+(x>0?.5*x*x:0);}
   // ゲーム内の CH4（0.02〜0.55）を ppm に換算: 太古代で約1000ppm、現在で約1ppm
@@ -82,12 +97,12 @@ const Climate=(function(){
   // 風化（CO2 の吸収）。現在の地球で1。陸の風化（陸の広さ・生物・CO2・気温）+ 海底の風化
   function weathering(p,T,ice){
     const r=p/C0,fl=S.landFrac/.30,fbio=(1+1.5*S.landBio)/(1+1.5*.25);
-    return .75*S.wBoost*fl*fbio*Math.pow(r,.3)*Math.exp((Math.min(T,90)-15)/13.7)*(1-ice)
+    return .75*S.wBoost*S.upl*fl*fbio*Math.pow(r,.3)*Math.exp((Math.min(T,90)-15)/13.7)*(1-ice)
           +.25*Math.pow(r,.2)*Math.exp((Math.min(T,90)-15)/25)*(1-ice*.9);
   }
   // 陸の風化だけ（現在の地球で1）。海へ流れ込むリンの量の目安として Ocean.js が使う
   function landWeathering(p,T,ice){const r=p/C0,fl=S.landFrac/.30,fbio=(1+1.5*S.landBio)/(1+1.5*.25);
-    return S.wBoost*fl*fbio*Math.pow(r,.3)*Math.exp((Math.min(T,90)-15)/13.7)*(1-ice);}
+    return S.wBoost*S.upl*fl*fbio*Math.pow(r,.3)*Math.exp((Math.min(T,90)-15)/13.7)*(1-ice);}
   // ある気温のもとで、火山の放出とつり合う CO2
   function co2Equilibrium(V,T,ice){let lo=Math.log(1e-5),hi=Math.log(100);
     for(let k=0;k<40;k++){const m=(lo+hi)/2;if(weathering(Math.exp(m),T,ice)>V)hi=m;else lo=m;}
@@ -106,7 +121,8 @@ const Climate=(function(){
       if(h.wBoost)S.wBoost*=h.wBoost;if(h.dF)S.dF+=h.dF;}});
     if(surf&&surf.pulse)S.pCO2=clamp(S.pCO2+surf.pulse,1e-5,100);
     S.lum=luminosity(simY);S.flux=S.lum/(P.dist*P.dist);S.magma=magmaHeat(simY);
-    S.outgas=P.outgas*Math.exp(Math.max(0,simY/1e9)/3);          // 昔ほど地球内部が熱く、火山が活発
+    const tec=tectonics(simY);S.upl=tec[1];
+    S.outgas=P.outgas*Math.exp(Math.max(0,simY/1e9)/3)*tec[0];   // 昔ほど地球内部が熱く、火山が活発。プレート運動の速さでも変わる
     S.Tboil=Math.min(340,100+28*Math.log(1+S.pCO2));              // 気圧が高いほど沸点が上がる
     const F=forcingCO2(S.pCO2)+forcingCH4(S.ch4)+S.dF;
     S.Tgh=solveT(S.flux,F,S.Tgh);
@@ -154,7 +170,7 @@ const Climate=(function(){
     step(0,simY==null?4.6e9:simY);
   }
   reset();
-  return{PLANETS,S,step,reset,tempAt,iceAt,light,co2Land,co2Sea,co2Game,co2Label,luminosity,iceFrac,
+  return{PLANETS,S,step,reset,tectonics,tempAt,iceAt,light,co2Land,co2Sea,co2Game,co2Label,luminosity,iceFrac,
          get planet(){return P;},get useHistory(){return useHistory;},set useHistory(v){useHistory=!!v;}};
 })();
 if(typeof module!=='undefined')module.exports=Climate;

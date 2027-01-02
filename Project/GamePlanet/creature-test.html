@@ -143,6 +143,7 @@ th{color:var(--blue);font-weight:600}
 <script src="LifeGfx.js"></script>
 <script src="CreatureRig.js"></script>
 <script src="CreatureEngine.js"></script>
+<script src="Niche.js"></script>
 <script src="Evolution.js"></script>
 <script src="CreatureRender3D.js"></script>
 <script src="LifeCycle.js"></script>
@@ -387,10 +388,10 @@ test('遺伝子の上限: 原核生物は小さく（体格≤0.06）、制限�
   assert(a[16]<=.06+1e-6&&a[4]<=.2+1e-6&&b[16]===g[16]&&b[4]===g[4],JSON.stringify([a[16],a[4],b[16],g[16]]));});
 test('大気の酸素の上限は地球史に沿う（大酸化イベント前はほぼ0、退屈な10億年は約1%、新原生代に上昇）',()=>{
   const c=Evo.o2Ceiling;assert(c(3.0e9)<.001&&Math.abs(c(1.5e9)-.01)<1e-9&&c(0.6e9)>c(0.8e9)&&c(0.5e9)>=.06&&c(0)>=.2,[c(3e9),c(1.5e9),c(0.8e9),c(0.6e9),c(0.5e9),c(0)].join(','));
-  // （段階3の時期は酸素の条件ではなく、系統の時計の待ち年数 REQ[3].wait で決まる）
+  // （植物の段階3の時期は、系統の時計の待ち年数 REQ[3].wait で決まる）
   assert(Evo.REQ[3].wait>=1e8,'段階3の待ち年数');
-  // 動物（段階4）に要る酸素は現在の1〜4%（Mills et al. 2014）で、大酸化の後ならすでに足りる。時期は待ち年数で決まる
-  assert(Evo.REQ[4].o2>=.0021&&Evo.REQ[4].o2<=.0084&&Evo.REQ[4].o2<=c(1.5e9)&&Evo.REQ[4].wait>=1e8,'段階4の条件');
+  // 動物（段階4）に要る酸素は現在の1〜4%（Mills et al. 2014）で、大酸化の後ならすでに足りる。時期は食べ物になる藻類の広がりなどの「窓」（Niche.js）で決まる
+  assert(Evo.REQ[4].o2>=.0021&&Evo.REQ[4].o2<=.0084&&Evo.REQ[4].o2<=c(1.5e9),'段階4の条件');
   // カンブリア爆発（段階6）は、新原生代に酸素が増えるまで起きない
   assert(Evo.REQ[6].o2>c(0.7e9)&&Evo.REQ[6].o2<=c(0.54e9),'段階6の条件');});
 test('到達した段階の特徴は失われない（動物は到達済みの段階の条件を遺伝子の下限として保つ）',()=>{
@@ -426,6 +427,15 @@ test('系統の時計: toward は次の段階の条件の遺伝子を条件の�
   for(let k=0;k<6;k++)Evo.constrain(Evo.toward(g,4),4);
   assert(Evo.canAdvance(4,g,{O2:.03}),'寄せても条件に届かない');
   assert(Evo.waitFor(0,g)===5e8&&Evo.waitFor(9,g)===Evo.REQ[10].wait&&Evo.waitFor(11,g)===Infinity,'待ち年数');});
+test('動物の段階3〜11は待ち年数が共通で、時期の違いは環境と生態系の窓（Niche.js）から出る',()=>{
+  const a=genome({13:.05,14:.05}),p=genome({13:.95,14:.05});
+  for(let k=2;k<=10;k++)assert(Evo.waitFor(k,a)===Niche.INNOV,'段階'+k+'→'+(k+1)+': '+Evo.waitFor(k,a));
+  assert(Evo.waitFor(2,p)>=1e8,'藻類（植物）の多細胞化は別');
+  const c={o2:.21,pop:20},w=(n,s)=>{Niche.reset();Object.assign(Niche.S,s);return Niche.window(n,c).w;};
+  assert(w(3,{algae:0})===0&&w(3,{algae:.8})>.5,'動物には藻類（食べ物）が要る');
+  assert(w(7,{forest:0})===0&&w(7,{forest:1})>.5,'四肢動物には森林と湿地が要る');
+  assert(w(10,{angio:1,release:.9})>2*w(10,{angio:1,release:0}),'霊長類は、大量絶滅で地位が空くと早まる');
+  assert(w(11,{grass:0})===0&&w(11,{grass:1})>.5,'ヒト属には開けた草原が要る');Niche.reset();});
 test('親のいない個体（自然発生）は原核生物から始まる',()=>{Evo.reset();const o={g:EREF()};Evo.assign(o,null,{O2:.2});assert(o.grade===0&&o.g[16]<=.06);Evo.reset();});
 test('植物の系統は シアノバクテリア→藻類→海藻→陸上植物（オゾン層＝酸素0.8%と陸が必要）',()=>{const p=genome({13:.95,14:.2});
   assert(Evo.nextGrade(3,p)===7&&!Evo.canAdvance(3,p,{O2:.005,onLand:true})&&Evo.canAdvance(3,p,{O2:.01,onLand:true})&&!Evo.canAdvance(3,p,{O2:.05,onLand:false}));

@@ -316,9 +316,11 @@ window.Genome = {
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="Climate.js"></script>
+<script src="PaleoData.js"></script>
 <script src="Terrain.js"></script>
 <script src="Ocean.js"></script>
 <script src="Genesis.js"></script>
+<script src="Niche.js"></script>
 <script src="CreatureRig.js"></script>
 <script src="CreatureEngine.js"></script>
 <script src="CellForm3D.js"></script>
@@ -409,7 +411,7 @@ function buildTerrain(){
     const k=j*W+i,x=-HALF+i/GN*2*HALF,y=-HALF+j/GN*2*HALF,z=grid[k];
     pos[k*3]=x;pos[k*3+1]=z;pos[k*3+2]=-y;
     const uv=toUV(x,y),idx=tileIdx(uv.u,uv.v);
-    let[r,g,b]=terrainRGB(HM[idx],WM[idx],VM[idx],MB[idx],FG[idx],aN,ICE[idx]);
+    let[r,g,b]=terrainRGB(HM[idx],WM[idx],VM[idx],MB[idx],FG[idx],aN,ICE[idx],TM[idx],uv.v,uv.u);
     // 斜面は岩肌、細かな色むら
     const zx=(grid[j*W+Math.min(GN,i+1)]-grid[j*W+Math.max(0,i-1)]),zy=(grid[Math.min(GN,j+1)*W+i]-grid[Math.max(0,j-1)*W+i]);
     const slope=Math.min(1,Math.hypot(zx,zy)/(4*TS/GN*6));
@@ -1434,7 +1436,8 @@ let globalCH4 = 0.55;  // CH4分圧 0..1（酸素革命で酸化・減少）
 let photoBiomass = 0;  // このフレームの光合成量の合計（O2生成の駆動力）
 let photoProd = 0;     // 光合成の生産力（微生物の密度場 + 個体。ならした値）
 let landShare = 0;     // 陸（海面より上）の面積の割合
-const ALGAE_TAU = 9e7;  // 藻類が海に広がる速さ（年）。半分まで広がるのに約5.6億年
+const ALGAE_TAU = 1.5e8;  // 藻類が海に広がる速さ（年）。リンの乏しい海では、少ない栄養で生きられるシアノバクテリアに勝てない
+const ALGAE_FAST = 3e6;   // リンが豊かな海（現在の1〜1.4倍）での速さ。全球凍結の後の栄養の急増で、藻類が主役になった（Brocks et al. 2017）
 let seaAlgae = 0;      // 多細胞の藻類の広がり（0〜1。酸素の上限を上げる）
 let photoInd = 0;      // うち個体のぶん（ならした値）
 let seaLevelM = 0;     // 海面の高さ（現在の氷の量のときを0とした m。氷床が増えると下がる）
@@ -1510,12 +1513,22 @@ const SAL =new Float32Array(N*N); // 塩分 0..1
 // ---- 地形 ----
 // プレートの配置・海面を引く前の高さ・水の量の計算は Terrain.js。TG は今の惑星の地形（initWorld が作り直す）
 let TG=null;
-let terrainVersion=0;
+let terrainVersion=0,seaLevelH=0;   // seaLevelH: 海面の高さ（RAWH と同じ基準）
 const tileW=j=>Math.cos((.5-(j+.5)/N)*Math.PI);       // 緯度による面積の重み（極のタイルは実際には小さい）
+const tileOfUV=(u,v)=>Math.max(0,Math.min(N-1,Math.floor(v*N)))*N+Math.floor(((u%1)+1)%1*N)%N;
+// いちばん近い陸（land=true）または海のマスへ移す。近く（10マス）になければそのまま
+function carry(o,land){const k=tileOfUV(o.u,o.v),ci=k%N,cj=(k-ci)/N;let best=-1,bd=101;
+  for(let b=-10;b<=10;b++){const j=cj+b;if(j<0||j>=N)continue;const c=tileW(j);for(let a=-10;a<=10;a++){const q=j*N+(ci+a+N)%N;if((WM[q]<.5)!==land)continue;const d=b*b+a*a*c*c;if(d<bd){bd=d;best=q;}}}
+  if(best>=0){o.u=(best%N+Math.random())/N;o.v=Math.max(.01,Math.min(.99,(Math.floor(best/N)+Math.random())/N));}}
+// 海を渡れない動物: 有羊膜類（段階8）以降で、水に適応していないもの。海は壁になり、まれに流木などで隣の陸へ渡る（RAFT）。
+// この決まりがないと、複雑な海岸線では歩くうちに海へ迷い込み、陸の動物の4割が海の上にいて子を残せず、大量絶滅のあと丸ごと絶える回があった
+const landBound=o=>o.grade>=8&&o.g[20]<=.5&&trophic(o.g)!=='plant',RAFT=.05;
 function genTerrain(){
   terrainVersion++;
   const aN=Math.max(0,Math.min(1,simY/4.6e9)),cool=1-aN,so=TG.seedOff,CS=Climate.S,RAWH=TG.RAWH,BFM=TG.BFM;
-  TG.raw(aN);
+  // 大陸が動くと、同じ場所が陸から海に変わる。陸の生物は大陸に乗って運ばれるので、いまの居場所が陸か海かを控えておき、あとで移す
+  const wasLand=TG.paleo&&!nmFresh?organisms.map(o=>WM[tileOfUV(o.u,o.v)]<.5):null;
+  TG.raw(aN);if(TG.paleo)OCEAN_VOL=TG.volNow;
   // 海面: 水の量は一定。地形の起伏が小さい昔は同じ水で広く覆われる。陸の氷床に水が取られると下がる
   // 氷床が増えると、そのぶんの水が海から取られて海面が下がる。現在の氷（ゲーム内では陸の氷が全球の約4.8%）で海の水の1.8%（海面66mぶん）、
   // その2.7倍の氷で5%（最終氷期。現在より約120m低い）、氷がなければ現在より約65m高い。全球凍結では海氷が主なので、取る水は8%まで
@@ -1523,7 +1536,7 @@ function genTerrain(){
   // 水のない星では、高さの基準を地形の中央値に置く（最低値に置くと、星全体が高山の扱いになって白く寒くなった）
   const dry=vol<=0;
   const sL=dry?Float32Array.from(RAWH).sort()[RAWH.length>>1]:TG.levelFor(vol*(1-Math.min(.08,ICE_WATER*landIce)));
-  seaLevelM=dry?0:(sL-TG.levelFor(OCEAN_VOL*(1-.018)))*UNIT_M;
+  seaLevelH=sL;seaLevelM=dry?0:(sL-TG.levelFor(OCEAN_VOL*(1-.018)))*UNIT_M;
   let totA=0,seaA=0,landA=0,bioS=0,iceA=0;
   for(let j=0;j<N;j++){const sinL=Math.sin((.5-(j+.5)/N)*Math.PI),s2=sinL*sinL,wt=tileW(j);
    for(let i=0;i<N;i++){
@@ -1555,6 +1568,7 @@ function genTerrain(){
     SM[idx]=Math.min(1, vent*.7 + VM[idx]*.3);
     PM[idx]=Math.max(0,Math.min(1, (isC?.4:0) + (HM[idx]>.1&&HM[idx]<.5?.25:0) + PM[idx]*.5));
   }}
+  if(wasLand&&seaA>0&&landA>0)organisms.forEach((o,i)=>{const want=wasLand[i]||landBound(o);if((WM[tileOfUV(o.u,o.v)]<.5)!==want)carry(o,want);});
   nmFresh=false;
   oceanFrac=seaA/totA;landFrac=landA/totA;landIce=iceA/totA;   // landBio は updateChemistry が決める
 }
@@ -1569,7 +1583,7 @@ const PHOTO_ONSET=1.75e9;
 const O2_SINK=.108;   // 火山ガスなど還元物質による酸素の消費（火山活動に比例）
 const PROD_REF=.26;   // 現在の地球の海の生産力（photoProd の密度場のぶん）。Ocean.js へ渡すときの基準
 const ICE_WATER=.375,UNIT_M=10000;   // 陸の氷が占める面積1あたり海から取る水の割合、高さ1あたりの m
-function initWorld(){Genesis.reset();lifeYears=photoFrac=landPlants=seaAlgae=photoInd=0;oxic=false;Ocean.reset();climFlags.anox=true;climFlags.anoxSince=null;climFlags.anoxLast=Infinity;Climate.reset(PLANET,simY);TG=TerrainGen.create({N,seed:PLANET.seed,ocean:PLANET.ocean});OCEAN_VOL=TG.VOL;nmFresh=true;genTerrain();climFlags.ocean=climFlags.snow=false;}
+function initWorld(){Genesis.reset();Niche.reset();lifeYears=photoFrac=landPlants=seaAlgae=photoInd=0;oxic=false;Ocean.reset();climFlags.anox=true;climFlags.anoxSince=null;climFlags.anoxLast=Infinity;Climate.reset(PLANET,simY);TG=TerrainGen.create({N,seed:PLANET.seed,ocean:PLANET.ocean,earth:PLANET.id==='earth',paleo:typeof PaleoData!=='undefined'?PaleoData:null});OCEAN_VOL=TG.VOL;nmFresh=true;genTerrain();climFlags.ocean=climFlags.snow=false;}
 
 const NM_RECOVER=.1;   // 栄養が供給源の値へ戻る速さ（1/秒）。約10秒で回復
 const HEAT_LIMIT=122;  // 知られている生命の上限温度（℃。Takai et al. 2008）
@@ -1687,7 +1701,7 @@ function thermo(g){return{tP:-20+g[18]*g[18]*120+g[14]*g[14]*20-g[19]*g[19]*20,t
 //           代わりに維持費が大きい（外温動物の10〜20倍: Nagy 2005。ゲームでは ENDO_COST 倍まで）
 //   体格:   場所が埋まっているとき、大きな体の系統の子が小さな体の個体の場所を奪う（干渉型の競争: Brown & Maurer 1986）。
 //           代わりに成長と繁殖が遅い（LifeCycle.js の devTime・breedInterval）
-const ENDO_WIDTH=1,ENDO_GROW=.3,ENDO_COLD=.6,ENDO_COST=5,ENDO_DENS=.7,GUILD_X=.3,GUILD_BAL=4,SIZE_FORAGE=.4,SIZE_CONTEST=1.3,BRAIN_FORAGE=.3;
+const ENDO_WIDTH=1,ENDO_GROW=.3,ENDO_COLD=.6,ENDO_COST=5,ENDO_DENS=.7,GUILD_X=.3,GUILD_BAL=4,SIZE_FORAGE=.4,SIZE_CONTEST=1.3,BRAIN_FORAGE=.3,PIONEER=3;
 // 涼しさの不利は陸だけ（気温は日ごと・季節ごとに大きく変わる。水温は安定していて、冷たい海の外温動物はその水温に適応している）
 // 効くのは凍るような寒さだけ（5℃で始まり −15℃で最大）。それより暖かい土地の外温動物は、好適温の遺伝子でその土地に合わせている
 const coldOf=idx=>WM[idx]<.5?Math.max(0,Math.min(1,(10-TM[idx])/15)):0;
@@ -1713,7 +1727,9 @@ function thermoOf(o){const th=thermo(o.g),e=endoOf(o);if(e>0)th.tW*=1+ENDO_WIDTH
 //   ・変異: 系統の代表は LINEAGE_MUT 年に1回ほど変異を受ける
 //   ・新しい段階（その界でまだ誰も達していない段階）: 条件のそろった個体がいる間だけ進み具合がたまり、Evolution.js の wait 年で1個体が進む
 //   ・すでに誰かが達した段階: 条件のそろった個体は LINEAGE_ADV 年ほどで追いつく（新しい体制が広がる）
-const LINEAGE_MUT=3e7, LINEAGE_ADV=3e7;
+// 変異は以前 3千万年に1回で、酸素も食べ物も足りているのに、眼や運動の遺伝子が条件に届かず数千万年止まっていた。
+// 選択が働けば体の作りはずっと速く変わる（眼は100万年以内: Nilsson & Pelger 1994）ので、段階を進める速さ（Niche.INNOV）を下回らない値にする
+const LINEAGE_MUT=8e6, LINEAGE_ADV=3e7;
 // 「陸にいる」の判定。植物（海藻）は、星に陸があればよいことにする: 画面の個体は拠点のまわりの代表で、海岸にたまたま
 // 1体もいないことが多い。実際の藻類はどの海岸にもいて、そこから陸へ上がった
 function onLandFor(o,ix){return WM[ix]<.5||(trophic(o.g)==='plant'&&landShare>.01);}
@@ -1726,6 +1742,11 @@ function toShore(o){
     o.u=(i+.5)/N;o.v=(j+.5)/N;return true;}
   return false;}
 const ENDO_ORIGIN=2e7,REOPEN_WAIT=2e7,FOUNDER_PROT=90;let endoClk=0;
+// 大量絶滅のあと、生き残った哺乳類が空いた陸に広がる速さ（年）。白亜紀末の約10万年後には元の大きさに戻り、約70万年後には45kg級が現れた
+//（コロラド州 Corral Bluffs の化石: Lyson et al. 2019）。画面の個体の繁殖は実時間で進むので、早送りでは数百万年たっても数体のままで、
+// そのまま絶える回もあった。系統の時計と同じように、暦の時間で広げる。広がるのは地位が空いている間（release > RADIATE_MIN）、
+// 陸の動物の半分まで（残りは爬虫類・鳥・節足動物の取り分）
+const RADIATE=1e5,RADIATE_MIN=.3;let radClk=0;
 const AGE_UNIT=20;   // 寿命の単位（秒）。traits().life（1〜6）× これが実時間の寿命
 function simOrgs(dt){
   const cool=Math.max(0,Math.min(1,1-simY/4.6e9));
@@ -1752,7 +1773,7 @@ function simOrgs(dt){
     // 以前は枠が世界全体で一つだけで、ある地域で殖えた系統（涼しい土地の哺乳類）が、離れた地域の系統（熱帯の爬虫類）の枠まで使い切っていた
     // 組ごとに使う餌と活動する時間帯が違うので、数の多い組ほど一頭あたりの取り分が減る（GUILD_BAL）。動物全体に占める割合が大きい組の
     // 個体ほど「混み合っている」と数える。局所の混み合いだけでは差が小さく、爬虫類と哺乳類の増減は偶然まかせで、どちらかが消えていた
-    const gTot=guildN[0]+guildN[1]+guildN[2]+guildN[3]+guildN[4]||1,gLoad=q=>crowdOf(q)+GUILD_BAL*guildN[guildOf(q)]/gTot;
+    const gTot=guildN[0]+guildN[1]+guildN[2]+guildN[3]+guildN[4]||1,gLoad=q=>crowdOf(q)+GUILD_BAL*guildN[guildOf(q)]/gTot-PIONEER*Niche.S.release*endoOf(q);   // 大量絶滅で空いた土地は、成長が速く、寒く暗い時期にも動ける内温動物が先に埋める
     const par=o.par;
     if(par&&o.grade>=6&&!isPl(o)){let best=null,bc=gLoad(par)+1;
       for(let k=0;k<10;k++){const q=organisms[Math.floor(Math.random()*organisms.length)];
@@ -1794,10 +1815,21 @@ function simOrgs(dt){
      if(en>0||ec.length<3)endoClk=0;else if((endoClk+=dYs/ENDO_ORIGIN)>=1){endoClk=0;
        const o=ec[Math.floor(Math.random()*ec.length)];
        ec.map(q=>{const du=Math.abs(((q.u-o.u+1.5)%1)-.5),dv=q.v-o.v;return[du*du+dv*dv,q];}).sort((a,b)=>a[0]-b[0]).slice(0,Math.max(2,Math.min(6,Math.floor(ec.length/2)))).forEach(x=>{x[1].g[5]=Math.max(x[1].g[5],.72);x[1].g[2]=Math.min(x[1].g[2],.25);x[1].prot=Math.max(x[1].prot||0,FOUNDER_PROT);});}}
+    if(Niche.S.release>RADIATE_MIN){
+      const M=[],X=[];organisms.forEach(o=>{if(!o.alive||o.grade<7||isPl(o)||WM[(Math.floor(o.v*N)%N)*N+Math.floor(o.u*N)%N]>.5)return;
+        if(o.grade===9&&o.g[5]>.5){if(o.stage!=='egg')M.push(o);}else if(o.grade<=9&&!(o.prot>0))X.push(o);});
+      if(!M.length)radClk=0;else for(radClk=Math.min(6,radClk+dYs*Niche.S.release/RADIATE);radClk>=1;radClk--){
+        if(M.length>=X.length||!X.length){radClk=0;break;}
+        const o=M[Math.floor(Math.random()*M.length)],q=X.splice(Math.floor(Math.random()*X.length),1)[0];
+        q.alive=false;q._cause='大量絶滅のあと、哺乳類に場所を奪われる';
+        const ch=spawnOrg(q.u,q.v,o,null,keepGuild(o,Genome.mutate(o.g,.07,.22)));if(ch)Life.birth(ch,o,1);}
+    }else radClk=0;
     for(const k of ['a','p']){const c=cand[k];if(!c.length)continue;
       const o=c[Math.floor(Math.random()*c.length)];
       // 一度現れて絶えた段階を開き直すときは、初めてのときほど待たない（下地になる系統はすでにいる）
-      Evo.world.prog[k]+=dYs/((Evo.isNovel(o.grade,o.g)?Evo.waitFor(o.grade,o.g):Math.min(Evo.waitFor(o.grade,o.g),REOPEN_WAIT))*bioK('evoT'));
+      // 進む速さは、その時代の環境と生態系の「窓」（Niche.js）に比例する
+      {const n=Evo.nextGrade(o.grade,o.g),w=k==='a'&&n>=3?Niche.window(n,{o2:evoO2(),pop:c.length}).w:k==='p'&&n===7?Niche.S.hab*Math.min(1,seaAlgae/.5)*Math.min(1,evoO2()/.03):1;
+       const r=w/Evo.waitFor(o.grade,o.g);Evo.world.prog[k]+=dYs*(Evo.isNovel(o.grade,o.g)?r:Math.max(r,1/REOPEN_WAIT))/bioK('evoT');}
       if(Evo.world.prog[k]>=1){Evo.world.prog[k]=0;
         // 新しい段階へ移るのは1個体ではなく集団（近くにいる同じ段階の仲間も一緒に）。1個体だけだと繁殖の相手がおらず、系統がすぐ絶える
         const g0=o.grade,grp=[o];
@@ -1822,7 +1854,7 @@ function simOrgs(dt){
   }
   organisms.forEach((o,oi)=>{
     if(!o.alive)return;
-    const tr=traits(o.g);
+    const tr=traits(o.g),u0=o.u,v0=o.v;
     // 年齢は生物の時間（実時間）で進む。暦の速さに比例させると、早送りでは生まれてすぐ寿命が来て系統が続かない。
     // 画面の個体は系統の代表で、一生は実時間で数十秒〜2分（life 1〜6 × AGE_UNIT 秒）
     o.age+=dt/AGE_UNIT;if(o.prot>0)o.prot-=dt;
@@ -1894,7 +1926,7 @@ function simOrgs(dt){
     // 密度依存: 同種が混み合うほど餌の取り分が減り、病気が広がる（種内競争＞種間競争 → 共存）
     // 内温動物は1個体が多くの餌を要るので、暑い土地では養える頭数が少ない（同じ体重なら外温動物の密度は内温動物の約10倍: Pough 1980）。
     // これがないと、育ちの速い内温動物が枠を埋め尽くして外温動物（爬虫類）が消える。一律にかけると逆に内温動物が消えるので、気温で分ける（warmOf）
-    const dens=1+(o.grade>=10?.5:1)*ENDO_DENS*endoOf(o)*warmOf(idx);   // 霊長類・ヒト属は群れで暮らすので、混み合いにやや強い
+    const dens=1+(o.grade>=10?.5:1)*ENDO_DENS*endoOf(o)*warmOf(idx)*Math.min(1,.2+1.3*o.g[16]);   // 霊長類・ヒト属は群れで暮らすので、混み合いにやや強い。小さい体ほど熱を逃がしやすく、暑さの不利が小さい（中生代の哺乳類が小さかったことと合う）
     Life.crowding(o,organisms,dt,guildOf);eg*=Life.foodFactor(o,dens);
     if(Math.random()<Life.diseaseRate(o,dens)*dt){o._cause='病気（過密）';rem.push(oi);return;}
     eg*=(.45+.55*gm);                                 // 幼体は口も消化管も小さい
@@ -1919,6 +1951,7 @@ function simOrgs(dt){
       if(busy&&(o.mvU||o.mvV)){o.u=((o.u+o.mvU)+1)%1;o.v=Math.max(.01,Math.min(.99,o.v+o.mvV));}
       else if(!busy){const a=n2d(o.u*4,o.v*4+o.age*.4,1,oi*7)*Math.PI*2,sp=tr.spd*(.35+.65*gm)*.002*dt;o.u=((o.u+Math.cos(a)*sp)+1)%1;o.v=Math.max(.01,Math.min(.99,o.v+Math.sin(a)*sp*.5));}
     }
+    if((o.u!==u0||o.v!==v0)&&landBound(o)&&WM[tileOfUV(o.u,o.v)]>.5&&WM[tileOfUV(u0,v0)]<=.5){o.u=u0;o.v=v0;}   // 岸で引き返す
     if(o.e<=0||!o.alive){rem.push(oi);return;}
     o.e=Math.min(Life.eCap(o),o.e);
     const rs=rStage(o.g);o.st=rs.st;o.gt=rs.gt;
@@ -1967,6 +2000,7 @@ function simOrgs(dt){
             if(!roomFor({g:cg,grade:sp2.grade,par:sp2}))break;
             const spr=Life.birthSpread(bp.n)*2;   // 多産ほど広くばらまく
             const ch=spawnOrg(((sp2.u+(Math.random()-.5)*spr)+1)%1,Math.max(.01,Math.min(.99,sp2.v+(Math.random()-.5)*spr)),o,mate,cg);
+            if(ch&&landBound(ch)&&WM[tileOfUV(ch.u,ch.v)]>.5){if(Math.random()<RAFT)carry(ch,true);else{ch.u=sp2.u;ch.v=sp2.v;}}
             Life.birth(ch,sp2,bp.quality);if(ch)counted(ch);
           }
         }
@@ -2071,11 +2105,14 @@ function updateChemistry(dt,effSpd){
   const hasAlgae=hasPlants||organisms.some(o=>o.alive&&o.grade>=3&&trophic(o.g)==='plant');
   // 藻類は現れてもすぐには海の主役にならない。地球では約10億年前に現れ、主役になったのは約6.5億年前（Brocks et al. 2017 Nature 548:578）。
   // ごく少ない量から数億年かけて広がる（ロジスティック成長）。以前は約2千万年で広がり、12〜7億年前の酸素が8〜9%と高すぎた
-  if(hasAlgae){const a=Math.max(.002,seaAlgae),e=Math.exp(Math.min(50,dY/(ALGAE_TAU*bioK('algaeT'))));seaAlgae=a*e/(1-a+a*e);}
+  if(hasAlgae){const rich=Climate.S.snowball?0:Math.max(0,Math.min(1,(Ocean.S.P-1)/.4)),a=Math.max(.002,seaAlgae),e=Math.exp(Math.min(50,dY*(1/ALGAE_TAU+rich/ALGAE_FAST)/bioK('algaeT')));seaAlgae=a*e/(1-a+a*e);}
   else seaAlgae*=Math.exp(-dY/2e7);
-  // 酸素の上限は2段。大酸化のあとは約2%まで（原生代。現在の1割以下: Lyons et al. 2014）、多細胞の藻類が広がると約10%、陸上植物が広がると約27%
-  const o2cap=.02+(.08*seaAlgae+.17*landPlants)*bioK('o2Max');
-  landBio=landCover*(.02+.06*Math.min(1,O2/.01)+.25*landPlants);
+  // 陸の植生の移り変わりと、進化の「窓」（Niche.js）
+  Niche.step(dY,{landPlants,algae:seaAlgae,T:Climate.S.T,co2:Climate.S.pCO2,ice:Climate.S.ice,K:bioK('evoT')});
+  // 酸素の上限は段階的に上がる。大酸化のあとは約2%まで（原生代。現在の1割以下: Lyons et al. 2014）、藻類が広がると約7%、コケのような植物で約12%、
+  // 分解されにくい木（リグニン）が湿地に埋まる森林の時代に約27%（現在に近い濃さになったのはデボン紀: Krause et al. 2018）
+  const o2cap=.02+(.05*seaAlgae+.05*landPlants+.15*Niche.S.forest)*bioK('o2Max');
+  landBio=landCover*(.02+.06*Math.min(1,O2/.01)+.25*(.4*landPlants+.6*Niche.S.forest));   // 深い根をもつ森林ほど風化を強める
   const o2x=1.6*photoProd-O2_SINK*bioK('o2Sink')*Climate.S.outgas;                              // 生産 − 還元物質の消費（火山ガスの量に比例）
   const o2eq=Math.max(.0002*photoProd,o2x>0?o2cap*(1-Math.exp(-o2x/.2)):0);     // 増えるほど山火事で頭打ちになる
   // 大気の酸素には2つの安定な状態がある（ごく微量か、1%以上か）。生産が消費を上回ると、オゾン層ができて酸素が壊れにくくなり、
@@ -2220,7 +2257,7 @@ const Geo=(function(){
   // 生き残るか。cls: 0=10km 級, 1=30km 級, 2=100km 級, 'lip'=巨大噴火（base を渡す）
   function survive(o,cls,base){const g=o.g,k=tileOf(o),vent=H2SM[k]>.3&&WM[k]>.5;
     if(cls===2)return vent&&DEP[k]>.3;                                 // 100km 級: 海が煮える。深海の噴出孔だけ
-    let p=cls==='lip'?base:IMPACT[cls].base;const tc=trophic(g);
+    let p=cls==='lip'?base:base||IMPACT[cls].base;const tc=trophic(g);
     if((o.grade||0)<3)p=1-(1-p)*.3;                                    // 単細胞・群体は数が多く休眠もでき、ほとんど残る
     else{
       p*=1-.6*Math.min(1,g[16]);                                       // 大きい体は食べ物が足りなくなる
@@ -2235,20 +2272,28 @@ const Geo=(function(){
     // 多細胞は、遺伝子の近い個体（同じ系統）が同じ運命になりやすい: その出来事ごとに決まる向き evW への遺伝子の射影で運をそろえる
     // （絶滅は個体をまんべんなく減らすのではなく、系統ごと消す。Jablonski 2005）
     let pr=0;const gl=Math.min(evW.length,g.length);for(let i=0;i<gl;i++)pr+=evW[i]*g[i];pr/=Math.sqrt(gl);
-    const luck=.7*(.5+.5*Math.sin(9*pr+evPh))+.3*Math.random();
+    // 以前は系統の運が7割で、遺伝子の似た動物全体の運命がほぼ一つのくじで決まり、白亜紀末に失われる割合が回ごとに 0〜55% と揺れた
+    const luck=.4*(.5+.5*Math.sin(9*pr+evPh))+.6*Math.random();
     return luck<Math.min(.97,p);}
   let evW=[],evPh=0;
-  function globalKill(cls,base,cause){let killed=0,all=0;
+  function globalKill(cls,base,cause){let killed=0,all=0,multi=0,lost=0,used=0;
     evW=[];for(let i=0;i<40;i++)evW.push(gauss());evPh=Math.random()*6.283;
     countLineages();Milestones.setCause(cause);
-    organisms.forEach(o=>{if(!o.alive)return;all++;if(!survive(o,cls,base)){o.alive=false;o._cause=cause;killed++;}});
+    // 画面の個体は多くの種の代表なので、大量絶滅でも大きな枝（魚・爬虫類・哺乳類・節足動物・霊長類）は、体の小さいものが少し残る。
+    // これがないと、全体で約60体しかいない動物から95%が死ぬと、地球では生き延びた有羊膜類や哺乳類まで必ず絶えた
+    const keep=new Set();if(cls!==2){const br=[[],[],[],[],[]];organisms.forEach(o=>{if(o.alive&&o.grade>=6&&o.stage!=='egg'&&trophic(o.g)!=='plant')br[guildOf(o)].push(o);});
+      br.forEach(b=>b.sort((a,c)=>a.g[16]-c.g[16]).slice(0,3).forEach(o=>keep.add(o)));}
+    organisms.forEach(o=>{if(!o.alive)return;const m=o.grade>=7&&trophic(o.g)!=='plant'&&WM[tileOf(o)]<.5,use=m?Math.pow(.05+o.g[16],2.25):0;all++;if(m){multi++;used+=use;}if(!keep.has(o)&&!survive(o,cls,base)){o.alive=false;o._cause=cause;killed++;lost+=use;}});
+    // 空いた生態的地位は、失われた陸の動物が使っていた資源の割合。使う資源は体重の3/4乗（Kleiber 1932）= 体の長さの2.25乗に比例するので、
+    // 大型動物が消えると、頭数のわりに大きく空く（白亜紀末に陸の大型動物がいなくなり、哺乳類が大きく多様になった: Smith et al. 2010）
+    if(multi>=5&&used>0)Niche.vacate(lost/used);
     countLineages();return{killed,all};}
   // クレーター: 中央がくぼみ、縁が盛り上がる。溶岩台地: なだらかに盛り上がる
   function stamp(u,v,r,crater){const ci=Math.floor(u*N),cj=Math.floor(v*N),D=TG.DEFORM;
     for(let a=-r-1;a<=r+1;a++)for(let b=-r-1;b<=r+1;b++){const nj=cj+b;if(nj<0||nj>=N)continue;
       const d=Math.hypot(a,b)/r,k=nj*N+((ci+a+N)%N);
       D[k]+=crater?(d<.8?-.25*(1-d*d):d<1.3?.12*(1-Math.abs(d-1)/.3):0):(d<1?.1*(1-d*d):0);}}
-  function impact(c,u,v){const C=IMPACT[c],name='隕石の衝突（直径 '+C.D+'km 級）';stats.impacts[c]++;
+  function impact(c,u,v,base,label){const C=IMPACT[c],name=(label?label+': ':'')+'隕石の衝突（直径 '+C.D+'km 級）';stats.impacts[c]++;
     stamp(u,v,C.r,true);
     // 落下点の近くは全滅。微生物のマットも消える
     let local=0;const rr=(C.r/N)*(C.r/N);
@@ -2258,40 +2303,44 @@ const Geo=(function(){
     if(c===2){for(let k=0;k<N*N;k++)if(!(H2SM[k]>.3&&WM[k]>.5)){MB[k]*=.05;FG[k]=0;}}
     if(c===2&&Genesis.setback())Milestones.note('☄ 化学進化が巻き戻った','海が煮えて、できかけの分子が壊れた');
     if(c===1){for(let k=0;k<N*N;k++)if(WM[k]<.5)FG[k]*=.5;}
-    const r=globalKill(c,0,name);
+    const r=globalKill(c,base||0,name);
     pulse+=C.co2*Climate.S.pCO2;
     logEvent('GEO',{event:name,killed:r.killed+local,of:r.all+local,simY:Math.round(simY)});
     if(c>=1||r.all+local>0){flash('☄ '+name+'\n'+(r.all+local>0?(r.killed+local)+'体が死亡。':'')+'塵が空を覆い、衝突の冬が来る');
-      if(c>=1)Milestones.note('☄ '+name,C.D>=100?'地球では約45〜39億年前に数回':'地球では約6600万年前（チクシュルーブは 10km 級）ほか');}
+      if(c>=1||label)Milestones.note('☄ '+name,C.D>=100?'地球では約45〜39億年前に数回':'地球では約6600万年前（チクシュルーブは 10km 級）ほか');}
     terrainTextureDirty=true;}
-  function lipStep(dY){
-    if(!lip){if(Math.random()<1-Math.exp(-2e-8*Math.min(1.5,Climate.S.outgas)*dY)){
-        const size=Math.exp(.8*gauss());stats.lips++;
+  function startLip(size,label){stats.lips++;
         lip={u:Math.random(),v:Math.acos(1-2*Math.random())/Math.PI,size,years:3e5+Math.random()*7e5};
         stamp(lip.u,lip.v,3+Math.round(Math.min(5,size)),false);
-        if(size>2){stats.bigLips++;const name='巨大噴火（洪水玄武岩）';
+        if(size>2){stats.bigLips++;const name=(label?label+': ':'')+'巨大噴火（洪水玄武岩）';
           const r=globalKill('lip',1-Math.min(.85,.2+.13*size),name);
           logEvent('GEO',{event:name,size:+size.toFixed(2),killed:r.killed,of:r.all,simY:Math.round(simY)});
           flash('🌋 巨大噴火が始まった\n'+(r.all?r.killed+'体が死亡。':'')+'溶岩と CO2 が何十万年も出続ける');
           if(Evo.world.first[3]||size>4)Milestones.note('🌋 '+name,'地球では約2.52億年前（シベリア・トラップ）ほか');terrainTextureDirty=true;}}
+  function lipStep(dY,scripted){
+    if(!lip){if(!scripted&&Math.random()<1-Math.exp(-2e-8*Math.min(1.5,Climate.S.outgas)*dY))startLip(Math.exp(.8*gauss()));
       return;}
     const d=Math.min(dY,lip.years);lip.years-=d;
     pulse+=lip.size*1e-9*d;                                             // bar。規模5が100万年続くと CO2 +5000ppm ぶん
     if(lip.years<=0)lip=null;}
   function step(dY){
     if(!(dY>0))return;
-    const age=4.6e9-simY,bomb=1+30*Math.exp(-age/1.5e8),rate=PLANET.impactRate==null?1:PLANET.impactRate;
+    const age=4.6e9-simY,bomb=1+30*Math.exp(-age/1.5e8),rate0=PLANET.impactRate==null?1:PLANET.impactRate;
+    // 地球の顕生代（5.4億年前〜現在）は、史実の隕石と巨大噴火を起こす（Climate.PLANETS の events）。隕石の頻度を上げた分だけ、史実にない隕石も落ちる
+    const scripted=!!PLANET.events&&Climate.useHistory&&simY<=5.4e8&&simY>0,rate=scripted?Math.max(0,rate0-1):rate0;
+    if(PLANET.events&&Climate.useHistory)PLANET.events.forEach(e=>{if(!(e.t>=simY&&e.t<simY+dY))return;
+      if(e.lip)startLip(e.lip,e.name);else if(rate0>0)impact(e.impact,Math.random(),Math.acos(1-2*Math.random())/Math.PI,e.base,e.name);});
     for(let c=IMPACT.length-1;c>=0;c--){const hi=c+1<IMPACT.length?IMPACT[c+1].D:1e9;
       const f=1e-8*(Math.pow(IMPACT[c].D/10,-2.2)-Math.pow(hi/10,-2.2))*bomb*rate;    // この階級だけの頻度（回/年）
       if(c===2&&bomb<2)continue;                                                      // 100km 級は初期だけ
       if(poisson(f*dY)>0)impact(c,Math.random(),Math.acos(1-2*Math.random())/Math.PI);  // 1回の刻みに同じ階級は1回まで。緯度は面積で一様
     }
-    lipStep(dY);
+    lipStep(dY,scripted);
     if(dY>1e3){const D=TG.DEFORM,k=Math.exp(-dY/2e8);for(let i=0;i<D.length;i++)if(D[i])D[i]*=k;}   // 侵食
   }
   function takePulse(){const p=pulse;pulse=0;return p;}
   function reset(){lip=null;pulse=0;stats.impacts=[0,0,0];stats.lips=stats.bigLips=0;}
-  return{step,takePulse,reset,stats,impact,survive,IMPACT,lip:()=>lip};
+  return{step,takePulse,reset,stats,impact,startLip,survive,IMPACT,lip:()=>lip};
 })();
 
 function spreadCol(src,gp){if(!gp.length)return;colonies.forEach(tgt=>{if(tgt===src)return;const du=src.u-tgt.u,dv=src.v-tgt.v,dist=Math.sqrt(du*du+dv*dv);if(Math.random()>Math.max(0,1-dist*2.5))return;const sg=gp[Math.floor(Math.random()*gp.length)];const tgp=tgt.orgs.map(o=>Object.assign(Array.from(o.g),{_grade:o.grade}));const tg=tgp.length>0?tgp[Math.floor(Math.random()*tgp.length)]:sg;const ng=new Float32Array(GC);for(let i=0;i<GC;i++){let v=Math.random()<.5?sg[i]:tg[i];if(Math.random()<.06)v+=(Math.random()-.5)*.18;ng[i]=Math.max(0,Math.min(1,v));}ng._grade=Math.min(sg._grade!=null?sg._grade:0,tg._grade!=null?tg._grade:0);if(organisms.length<MAXO&&tgt.orgs.length<40){const o=spawnOrg(((tgt.u+(Math.random()-.5)*.04)+1)%1,Math.max(.01,Math.min(.99,tgt.v+(Math.random()-.5)*.04)),null,null,ng);if(o)tgt.orgs.push(o);}});}
@@ -2494,16 +2543,23 @@ document.getElementById('ns-toast').addEventListener('click',openFavPanel);
 // uvToScreen / screenToUV / faceUV → Camera モジュールへ委譲済み（後段ラッパー参照）
 
 
-function terrainRGB(h,w,vo,mb,fg,aN,ice){
+// T: その場所の気温, v: 緯度(0=北極,1=南極)。惑星の絵（Planet3D のシェーダー）と同じ考え方で塗る
+function landRGB(h,T,v,u){const r=(x,a,b)=>{x=Math.max(0,Math.min(1,(x-a)/(b-a)));return x*x*(3-2*x);},mix=(a,b,k)=>a.map((x,i)=>x+(b[i]-x)*k);
+  const la=Math.abs(.5-v)*180,e=a=>u==null?.5:r(HM[tileOfUV(u+a,v)],-.1,0),ea=e(.032)*.5+e(.064)*.5,dry=Math.min(1,ea*1.15*Math.exp(-Math.pow((la-25-6*ea)/(8+9*ea),2)));
+  let c=mix(mix([.42,.33,.24],[.46,.42,.38],r(h,.1,.5)),[.70,.56,.38],dry*.75);
+  const gr=landPlants*r(T,-8,6)*(1-r(T,38,50))*(1-.92*dry)*(1-.6*r(h,.3,.55)),fo=typeof Niche!=='undefined'?Niche.S.forest:1;
+  c=mix(c,mix([.38,.38,.25],mix([.27,.36,.15],[.11,.25,.08],fo*r(T,14,24)),r(T,-2,12)),gr);return c;}
+function terrainRGB(h,w,vo,mb,fg,aN,ice,T,v,u){
   const cool=1-aN;let rf,gf,bf;
   if(vo>.5&&Climate.S.T>700){rf=1;gf=.3*vo;bf=0;}
   else if(w>.5){const dep=Math.max(0,-h)/1.2;rf=.04+dep*.02;gf=.12+dep*.08;bf=.35+dep*.3;}
+  else if(T!=null)[rf,gf,bf]=landRGB(h,T,v,u);
   else if(h>.5){rf=.72;gf=.72;bf=.75;}
   // 陸の緑は陸上植物の広がりで決める（以前は年代だけで緑になり、植物のいない時代や干上がった星の低地も緑だった）
   else if(h>.1){const v=landPlants*.6;rf=.44-v*.16;gf=.34+v*.05;bf=.24-v*.08;}
   else if(h>0){const v=landPlants;rf=.40-v*.10;gf=.31+v*.08;bf=.21-v*.03;}
   else{rf=.28;gf=.20;bf=.14;}
-  if(vo>.2){rf=rf*(1-vo*.5)+vo*.45;gf*=(1-vo*.4);bf*=(1-vo*.5);}
+  if(vo>.2&&(T==null||(w<=.5&&aN>.2))){rf=rf*(1-vo*.5)+vo*.45;gf*=(1-vo*.4);bf*=(1-vo*.5);}
   if(mb>.2)gf=Math.min(1,gf+mb*.08);if(fg>.2)rf=Math.min(1,rf+fg*.05);
   if(ice>0){const k=ice*.9;rf+=(.86-rf)*k;gf+=(.9-gf)*k;bf+=(.95-bf)*k;}   // 氷床・海氷
   return[rf,gf,bf];
@@ -2593,8 +2649,14 @@ const Planet3D = (function(){
     terrainTexture.generateMipmaps = false;
     terrainTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 
-    earthMesh = new THREE.Mesh(buildUVSphere(EARTH_R_SCENE,128,64),
-      new THREE.MeshStandardMaterial({map:terrainTexture, roughness:0.92, metalness:0.02}));
+    PU.uM.value=new THREE.Matrix3();
+    const em=new THREE.MeshStandardMaterial({map:terrainTexture, roughness:0.92, metalness:0.02});
+    em.onBeforeCompile=sh=>{Object.assign(sh.uniforms,PU);
+      sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>','#include <begin_vertex>\nvP=position;');
+      sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\n'+GROUND_GLSL)
+        .replace('#include <map_fragment>','float sea_=0.;if(uOn>.5)diffuseColor.rgb=ground(normalize(vP),sea_);else{\n#include <map_fragment>\n}')
+        .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.62,sea_);');};
+    earthMesh = new THREE.Mesh(buildUVSphere(EARTH_R_SCENE,128,64), em);
     scene.add(earthMesh);
 
     // 大気の淡いリム
@@ -2627,7 +2689,76 @@ const Planet3D = (function(){
     ready = true;
   }
 
-  // 地形レイヤーは 1024×512 で焼く。格子(N×N)の値を画素ごとに双一次補間してから色を決めるので、海岸線や雪線がぼやけない。
+  // ---- 惑星の絵（復元図のある地形）: 画素ごとに、標高の細かい図（PaleoTex.js）から高さ・気温・植生を求めて塗る ----
+  // 以前は 80×80 マスの値を引き伸ばした画像を貼っていたので、海岸線がぼやけ、大陸の形も実際の地球と違った。
+  // 高さの式（復元図を混ぜる → 回転とゆがみ → 海底の起伏 → 時代の起伏 → 海面）は Terrain.js の raw と同じ。CPU は使わない
+  const GROUND_GLSL=`
+varying vec3 vP;
+uniform float uOn,uK,uMir,uW,uS,uPh,uSb,uRel,uSL,uDry,uT,uD,uTb,uLP,uFo,uAN;
+uniform mat3 uM;uniform sampler2D uA,uB,uF;
+float h31(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),
+             mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z)*2.-1.;}
+float fb(vec3 p){return vn(p)*.5+vn(p*2.1+7.)*.25+vn(p*4.3+3.)*.125+vn(p*8.9+1.)*.0625;}
+float wave(vec3 p,float s){return(sin(3.1*p.x+2.3*p.y+s)*sin(2.9*p.z-1.7*p.y+2.*s)+.5*sin(6.3*p.y+4.1*p.z+3.*s)*sin(5.7*p.x-3.3*p.z+s)+.25*sin(12.7*p.x+9.1*p.z+5.*s)*sin(11.3*p.y-8.9*p.x+4.*s))/1.3;}
+vec2 toUV(vec3 p){return vec2(.5+atan(p.x,p.z)/6.2831853,.5-asin(clamp(p.y,-1.,1.))/3.14159265);}
+float dq(float q){float k=(q*255.-128.)/127.;return k*abs(k)*.8;}
+float hgt(vec3 p){
+  vec3 q=p;
+  if(uMir!=0.){q.x*=uMir;q=uM*q;
+    q=normalize(q+uW*vec3(sin(2.3*q.y+uS)+.4*sin(5.1*q.z+2.*uS),sin(2.7*q.z+2.1*uS)+.4*sin(4.7*q.x+uS),sin(2.1*q.x+3.3*uS)+.4*sin(5.7*q.y+3.*uS)));}
+  vec2 t=toUV(q);float h=mix(dq(texture2D(uA,t).r),dq(texture2D(uB,t).r),uK);
+  if(h<-.12&&uSb>0.){float k=min(1.,(-.12-h)*6.),r=max(0.,1.-abs(wave(p,uPh+4.))*14.);h+=uSb*(min(-.12,h+k*(.13*wave(p,uPh)+.06*r))-h);}
+  return clamp(h*uRel+texture2D(uF,toUV(p)).a*2.-256./255.,-1.,1.)-uSL;}
+float inl(vec3 p,float a){return smoothstep(-.10,.0,hgt(vec3(p.x*cos(a)+p.z*sin(a),p.y,p.z*cos(a)-p.x*sin(a))));}   // 経度 a だけ東は陸か
+vec3 ground(vec3 p,out float sea){
+  float s2=p.y*p.y,la=degrees(asin(clamp(abs(p.y),0.,1.))),n=fb(p*9.),n2=fb(p*55.);
+  float h=hgt(p);h+=n2*.012*smoothstep(.04,0.,abs(h));
+  float T=uT+uD*(1./3.-s2)-40.*max(0.,h);
+  vec3 F=texture2D(uF,toUV(p)).rgb;               // 火山, 微生物, 菌類
+  vec3 c;sea=(uDry<.5&&h<0.&&T<uTb)?1.:0.;
+  if(uT>600.&&F.r>.3){sea=0.;return mix(vec3(.28,.17,.11),vec3(1.,.3*F.r,0.),smoothstep(.3,.6,F.r+n*.3));}
+  if(sea>.5){float d=clamp(-h/.42,0.,1.);
+    c=mix(vec3(.10,.34,.42),vec3(.035,.15,.36),smoothstep(0.,.22,d));c=mix(c,vec3(.02,.07,.22),smoothstep(.2,1.,d));
+    c.g+=F.g*.03;}
+  else{
+    vec3 e=normalize(vec3(p.z,0.,-p.x)+vec3(1e-5,0.,0.)),no=cross(p,e);float s=.006;
+    float sh=(h-hgt(normalize(p-(e-no)*s)))*9.;        // 北西からの光による陰影
+    // 乾いた土地: 緯度25度あたり（下降気流）。ただし東に海があると湿った風が入る（中国南部・日本・アメリカ南東部）。内陸ほど広く乾く
+    float ea=inl(p,.2)*.5+inl(p,.4)*.5,dry=clamp(ea*1.15*exp(-pow((la-25.-6.*ea+n*14.)/(8.+9.*ea),2.)),0.,1.);
+    c=mix(mix(vec3(.42,.33,.24),vec3(.46,.42,.38),smoothstep(.1,.5,h)),vec3(.70,.56,.38),dry*.75);
+    float gr=uLP*smoothstep(-8.,6.,T)*(1.-smoothstep(38.,50.,T))*(1.-.92*dry)*(1.-.6*smoothstep(.3,.55,h));
+    c=mix(c,mix(vec3(.38,.38,.25),mix(vec3(.27,.36,.15),vec3(.11,.25,.08),uFo*smoothstep(14.,24.,T)),smoothstep(-2.,12.,T)),clamp(gr,0.,1.));
+    if(uAN>.2)c=mix(c,vec3(.30,.14,.09),F.r*.6);
+    c*=.72*clamp(1.+sh*.6,.6,1.35)*(1.+n2*.3);}
+  float ice=clamp((-8.-T+n*5.)/6.,0.,1.);
+  if(ice>0.){c=mix(c,vec3(.86,.90,.95)*(1.+n2*.12),ice*.92);sea*=1.-ice;}
+  return c;}`;
+  const PU={};['uOn','uK','uMir','uW','uS','uPh','uSb','uRel','uSL','uDry','uT','uD','uTb','uLP','uFo','uAN'].forEach(k=>PU[k]={value:0});
+  PU.uM={value:null};PU.uA={value:null};PU.uB={value:null};PU.uF={value:null};
+  const ptex={};let hiAsked=false,fieldD=null;
+  const texOpt=(t,f)=>{t.flipY=false;t.wrapS=THREE.RepeatWrapping;t.minFilter=t.magFilter=THREE.LinearFilter;t.generateMipmaps=false;t.needsUpdate=true;return t;};
+  // 標高の図 i。細かい図が届くまでは、計算用の 80×80 の図で代える
+  function demTex(i){let e=ptex[i];
+    if(!e){const q=Uint8Array.from(atob(PaleoData.z[i]),c=>c.charCodeAt(0)),d=new Uint8Array(q.length*4);for(let k=0;k<q.length;k++)d[k*4]=d[k*4+1]=d[k*4+2]=d[k*4+3]=q[k];
+      e=ptex[i]={tex:texOpt(new THREE.DataTexture(d,N,N,THREE.RGBAFormat)),hi:false};}
+    if(!e.hi){if(typeof PaleoTex!=='undefined'){e.hi=true;const im=new Image();im.onload=()=>{const t=texOpt(new THREE.Texture(im));e.tex.dispose();e.tex=t;};im.src=PaleoTex[i];}
+      else if(!hiAsked){hiAsked=true;const s=document.createElement('script');s.src='PaleoTex.js';document.head.appendChild(s);}}   // 約1.6MB。画面を出してから読む
+    e.used=performance.now();
+    const ks=Object.keys(ptex);if(ks.length>8){const old=ks.filter(k=>+k!==i).sort((a,b)=>ptex[a].used-ptex[b].used)[0];ptex[old].tex.dispose();delete ptex[old];}
+    return e.tex;}
+  function updateGround(){
+    PU.uOn.value=TG&&TG.paleo&&layer===0?1:0;if(!PU.uOn.value)return;
+    const aN=Math.max(0,Math.min(1,simY/4.6e9)),A=TG.arrange(aN*4600),F=TG.frame(A.a),CS=Climate.S,set=(k,v)=>PU[k].value=v;
+    PU.uA.value=demTex(F.i);PU.uB.value=demTex(F.j);set('uK',F.k);
+    set('uMir',A.m?A.mir:0);if(A.m)PU.uM.value.set(...A.m);set('uW',A.w);set('uS',A.s);set('uPh',TG.phase);set('uSb',TG.seabedK);set('uRel',TG.relief);
+    set('uSL',seaLevelH);set('uDry',OCEAN_VOL*CS.water<=0?1:0);set('uT',CS.T);set('uD',CS.D);set('uTb',CS.Tboil);set('uLP',landPlants);set('uFo',Niche.S.forest);set('uAN',aN);
+    if(terrainTextureDirty||!fieldD){if(!fieldD){fieldD=new Uint8Array(N*N*4);PU.uF.value=texOpt(new THREE.DataTexture(fieldD,N,N,THREE.RGBAFormat));}
+      const D=TG.DEFORM,b=x=>Math.max(0,Math.min(255,Math.round(x*255)));for(let i=0;i<N*N;i++){fieldD[i*4]=b(VM[i]);fieldD[i*4+1]=b(MB[i]);fieldD[i*4+2]=b(FG[i]);fieldD[i*4+3]=Math.max(0,Math.min(255,128+Math.round(D[i]*127.5)));}
+      PU.uF.value.needsUpdate=true;terrainTextureDirty=false;}
+  }
+  // 復元図のない地形（PaleoData.js が読めないとき）のレイヤーは 1024×512 で焼く。格子(N×N)の値を画素ごとに双一次補間してから色を決めるので、海岸線や雪線がぼやけない。
   // 細かいノイズは経度方向につながるように作る（継ぎ目を出さない）
   const TEX_W=1024, TEX_H=512;
   let NZ=null, CN=null, shadeG=null;
@@ -2698,6 +2829,7 @@ const Planet3D = (function(){
     if(!ready) initScene();
     const w=Math.max(1,Math.round(W)), h=Math.max(1,Math.round(H));
     if(render._w!==w||render._h!==h){ render._w=w;render._h=h; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); }
+    updateGround();
     if(terrainTextureDirty){ rebuildTerrainTexture(); terrainTextureDirty=false; }
 
     // 太陽の方向（地球中心座標系）: 公転角 earthAngle。昼夜ターミネータもこれで決まる。
@@ -3830,7 +3962,12 @@ const Milestones=(function(){
     {id:'deep',title:'深い海に酸素が届く',desc:'深海まで動物が住める',ref:E+'約5.4〜4億年前',quiet:true,cond:s=>s.oxic&&!s.anoxic&&!s.snowball,hold:1e7,need:'大気の酸素が増え、冷たい水が深海へ沈む'},
     {id:'landPlant',title:'陸上植物',desc:'陸が緑になる',ref:E+'約4.7億年前',quiet:true,cond:s=>s.landPlants,need:'酸素 ≥ 0.8%（オゾン層）で、海藻が岸に接している'},
     {id:'land',title:'動物の上陸',desc:'水を離れて陸で暮らす',ref:E+'約4.2〜3.7億年前',needs:'landPlant',cond:s=>s.landAnimal,need:'陸に植物があり、乾燥に耐える体をもつ'},
-    grade(7),grade(8),grade(9),grade(10),grade(11),
+    {id:'forest',icon:'🌲',title:'森林',desc:'根と幹をもつ木が陸をおおい、酸素が増える',ref:E+'約3.9億年前',needs:'landPlant',cond:s=>s.forest>.25,need:'陸上植物が広がり、維管束と幹をもつ'},
+    grade(7),grade(8),grade(9),
+    {id:'flower',icon:'🌸',title:'花の咲く植物の広がり',desc:'果実と花の森が増える',ref:E+'約1.25〜0.7億年前',needs:'forest',cond:s=>s.angio>.3,need:'種子植物から被子植物が現れて広がる'},
+    grade(10),
+    {id:'grass',icon:'🌾',title:'草原の広がり',desc:'寒冷化と CO2 の減少で森が開け、草原になる',ref:E+'約2000万〜800万年前',needs:'flower',cond:s=>s.grass>.5,need:'気候が冷えて乾き、CO2 が約500ppm を下回る'},
+    grade(11),
     {id:'snowball',icon:'❄',title:'全球凍結',desc:'氷が赤道まで達した',end:'全球凍結の終わり',endIcon:'☀',endDesc:'火山のCO2がたまり、氷が解けた',ref:'',repeat:true,cond:s=>s.snowball},
     {id:'extinction',icon:'☠',title:'大量絶滅',desc:'多細胞の系統と個体の半分以上が失われた',ref:'',repeat:true,cond:s=>s.lossRate>=.5,cool:2e7},
     {id:'oceanLost',icon:'♨',title:'海の蒸発',desc:'暑すぎて海が干上がった',end:'海の復活',endIcon:'🌊',endDesc:'雨が戻り、ふたたび海ができた',ref:'',needs:'ocean',repeat:true,cond:s=>s.oceanFrac<.005&&s.hasWater},
@@ -3841,7 +3978,7 @@ const Milestones=(function(){
   let tick=0;
   const has=id=>log.some(e=>e.id===id);
   function snapshot(){return{age:4.6e9-simY,snowball:Climate.S.snowball,oceanFrac,hasWater:OCEAN_VOL>0,O2,oxic,anoxic:Ocean.S.anoxic,
-    photoFrac,life:Genesis.S.alive,landPlants:Evo.world.landPlants,lossRate,
+    photoFrac,forest:Niche.S.forest,angio:Niche.S.angio,grass:Niche.S.grass,life:Genesis.S.alive,landPlants:Evo.world.landPlants,lossRate,
     landAnimal:organisms.some(o=>{if(!o.alive||o.grade<4||o.g[20]>=.4)return false;const i=Math.floor(o.u*N)%N,j=Math.floor(o.v*N)%N;return WM[j*N+i]<.5;})};}
   function fire(m,s,ending){const q=st[m.id];
     if(!ending)q.count++;
@@ -4500,7 +4637,7 @@ function evoThumb(cv,g,grade){
 function renderEvoPanel(){
   const body=document.getElementById('evo-body');if(!body)return;
   const W0=Evo.world,cnt=new Array(Evo.MAXG+1).fill(0);organisms.forEach(o=>{if(o.alive)cnt[o.grade||0]++;});
-  let h=`<div style="font-size:11px;color:#9ab;line-height:1.7;margin-bottom:10px">各系統は親の進化段階を受け継ぎ、<b>大気の酸素</b>と<b>必要な遺伝子</b>がそろったときに、繁殖のたびに小さな確率で次の段階へ進みます。
+  let h=`<div style="font-size:11px;color:#9ab;line-height:1.7;margin-bottom:10px">各系統は親の進化段階を受け継ぎ、<b>大気の酸素</b>と<b>必要な遺伝子</b>がそろうと次の段階へ進めるようになります。新しい段階がいつ現れるかは、その時代の環境と生態系（食べ物・森林・草原・大量絶滅で空いた生態的地位・集団の大きさ）で決まります。
     段階ごとに体の大きさ・神経・筋肉などの上限があり、その段階に達するまでは魚・トカゲ・ネズミのような生物は生まれません。<br>
     現在の最高段階: <b style="color:#9fe0a8">${Evo.GRADES[W0.max].name}</b>　大気の酸素 <b>${(O2*100).toFixed(1)}%</b>　陸上植物 <b>${W0.landPlants?'あり':'なし'}</b>${BIO_KEYS.some(b=>bioK(b[0])!==1)?'<br>この星の条件（地球=×1）: '+BIO_KEYS.map(b=>b[1]+' <b>×'+bioK(b[0]).toFixed(2)+'</b>').join('　'):''}</div>`;
   Evo.GRADES.forEach((G,k)=>{const f=W0.first[k],done=!!f,next=k===W0.max+1;
@@ -4510,10 +4647,10 @@ function renderEvoPanel(){
       <div style="flex:1;font-size:11px;line-height:1.6">
         <div><b style="color:${done?'#9fe0a8':next?'#ffe9a8':'#7a8a99'}">${k}. ${G.name}</b> <span style="color:#7a8a99">${G.sub}</span></div>
         <div style="color:#8ab">地球史: ${G.ago} ／ 例: ${G.rep}</div>
-        <div style="color:${done?'#9fe0a8':'#a99'}">${done?'✓ 到達: '+fmtY(f.simY)+(f.plant?'（植物の系統）':'')+' ／ 生存 '+cnt[k]+'体':(next?'▶ 次の段階: ':'🔒 ')+'条件 — '+req}</div>
+        <div style="color:${done?'#9fe0a8':'#a99'}">${done?'✓ 到達: '+fmtY(f.simY)+(f.plant?'（植物の系統）':'')+' ／ 生存 '+cnt[k]+'体':(next?'▶ 次の段階: ':'🔒 ')+'条件 — '+req}</div>${next&&Niche.why(k)?'<div style="color:#cba">いまの進み方 — '+Niche.why(k)+'</div>':''}
       </div></div>`;});
   h+=`<div style="font-size:10px;color:#667;line-height:1.6;margin-top:8px">植物の系統はシアノバクテリア → 単細胞藻類 → 群体性藻類 → 海藻（水中のみ）→ 陸上植物（酸素4%以上でオゾン層ができ、陸に接していると上陸）と進みます。<br>
-    根拠: 主要な進化的移行（Maynard Smith & Szathmáry 1995）、動物の出現と酸素（Mills et al. 2014; Sperling et al. 2013）、四肢動物の上陸（Clack 2012）、有羊膜卵（Sumida & Martin 1997）。詳細は設計メモ第7章。</div>`;
+    根拠: 主要な進化的移行（Maynard Smith & Szathmáry 1995）、動物の出現と酸素（Mills et al. 2014; Sperling et al. 2013）、四肢動物の上陸（Clack 2012）、有羊膜卵（Sumida & Martin 1997）、環境の窓（Mills et al. 2025）。詳細は設計メモ第7章と、改善案_リアル化.md の24章。</div>`;
   body.innerHTML=h;
   // 3Dの姿: 到達済みは最初にその段階へ進んだ系統の遺伝子、未到達は参照遺伝子で描く
   body.querySelectorAll('canvas.evo-th').forEach(cv=>{const k=+cv.dataset.k,f=W0.first[k];evoThumb(cv,f?Float32Array.from(f.g):EVO_REF,k);});
@@ -5200,7 +5337,7 @@ function renderPlanets(){
     sync.push(()=>{r.value=plCustom[k];o.textContent=fmt(plCustom[k]);});
     r.addEventListener('input',()=>{plCustom[k]=+r.value;o.textContent=fmt(plCustom[k]);renderPlanets();});cu.append(l,r,o);});}
   const flux=plSel.starL/(plSel.dist*plSel.dist);
-  document.getElementById('pl-info').innerHTML=plSel.desc+'<br>受ける光: 地球の'+Math.round(flux*100)+'%　海: '+Math.round(plSel.ocean*100)+'%　火山: ×'+plSel.outgas.toFixed(1)+(plSel.id==='earth'?'<br>生命と酸素の条件は地球が基準（ほかの星では変えられる）':'');
+  document.getElementById('pl-info').innerHTML=plSel.desc+'<br>受ける光: 地球の'+Math.round(flux*100)+'%　海: '+Math.round(plSel.ocean*100)+'%　火山: ×'+plSel.outgas.toFixed(1)+(plSel.id==='earth'?'<br>生命と酸素の条件は地球が基準（ほかの星では変えられる）':'')+(typeof PaleoData!=='undefined'?'<br>地形: '+(plSel.id==='earth'?'実際の大陸移動（5.4億年前〜現在。それ以前は架空）':'地球の過去の地形をアレンジ')+'。<a href="https://doi.org/10.5281/zenodo.5460860" target="_blank" rel="noopener" style="color:#9ab">Scotese &amp; Wright 2018</a>（CC BY 4.0、縮小・加工）':'');
 }
 buildBioSliders();renderPlanets();
 document.getElementById('pl-rand').addEventListener('click',randomizePlanet);
