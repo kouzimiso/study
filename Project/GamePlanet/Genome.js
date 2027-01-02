@@ -44,8 +44,7 @@
       for (let i = 0; i < GC; i++) g[i] = Math.random() * 0.5;
       g[16] = Math.random() * 0.3;
       g[12] = 0.5 + Math.random() * 0.3;
-      if (temp > 400) {
-        g[18] = 0.65 + Math.random() * 0.35;
+      if (temp > 70) {
         g[14] = 0.6  + Math.random() * 0.4;
         g[10] = 0.4  + Math.random() * 0.3;
       } else if (isWater) {
@@ -57,6 +56,9 @@
         g[12] = 0.5  + Math.random() * 0.4;
       }
       if (h2s > 0.3) g[14] = Math.max(g[14], 0.55);
+      // 気温（摂氏）に合った耐熱・耐寒: 好適温 −20 + g18²·120 + g14²·20 − g19²·20 がその場の気温になるように決める
+      if (temp < 8) g[19] = 0.6 + Math.random() * 0.35;
+      g[18] = Math.sqrt(Math.max(0, Math.min(1, (temp + 20 - g[14]*g[14]*20 + g[19]*g[19]*20) / 120 + (Math.random() - 0.5) * 0.06)));
       return g;
     },
 
