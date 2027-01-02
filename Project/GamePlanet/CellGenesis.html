@@ -60,7 +60,7 @@ details summary{cursor:pointer;color:var(--acc)}
 <body>
 <header>
   <h1>🧫 CellGenesis — 細胞から生命へ（3D）</h1>
-  <span class="sub">たまたま集まった細胞の塊が、物理と生き残りで形を変え、なめらかな体の生き物になる。生まれた生き物は GamePlanet に送れます。</span>
+  <span class="sub">単細胞から始まり、1 個の細胞が遺伝子の「発生のプログラム」で分裂・分化して体になる。生き残った系統のプログラムが進化して、体が大きく複雑になる。生まれた生き物は GamePlanet に送れます。</span>
   <a href="GamePlanet.html">🌍 GamePlanet を開く</a>
 </header>
 <main>
@@ -221,7 +221,7 @@ function buildLive(c){
   pos.setUsage(THREE.DynamicDrawUsage);M.c.forEach((cc,i)=>{col[i*3]=lin(cc[0]);col[i*3+1]=lin(cc[1]);col[i*3+2]=lin(cc[2]);});
   geo.setAttribute('position',pos);geo.setAttribute('color',new THREE.BufferAttribute(col,3));geo.setIndex(M.f);
   const mesh=new THREE.Mesh(geo,T3D.meshMat);mesh.frustumCulled=false;mesh.userData.clump=c;T3D.scene.add(mesh);
-  return{key:liveKey(c),mesh,geo,pos,own,wt,off,rest,clump:c,nf:0};}
+  return{key:liveKey(c),n:c.cells.length,mesh,geo,pos,own,wt,off,rest,clump:c,nf:0};}
 function disposeLive(e){T3D.scene.remove(e.mesh);e.geo.dispose();}
 function updateLive(e,P){
   const c=e.clump,fr=F3.fitFrame(c);if(!fr)return;
@@ -240,9 +240,11 @@ function syncLive(P,view){
   LM.forEach((e,id)=>{if(!alive.has(e.clump)){disposeLive(e);LM.delete(id);}});
   if(view==='cells'){LM.forEach(e=>{e.mesh.visible=false;});return;}
   // 形が変わった（育った・かじられた）体のメッシュを作り直す。重いので 1 フレームに最大 2 体
-  let budget=2;
+  let budget=4;
   for(const c of W3.clumps){const e=LM.get(c.id),k=liveKey(c);
-    if((!e||e.key!==k)&&budget>0){budget--;const ne=buildLive(c);if(e)disposeLive(e);if(ne)LM.set(c.id,ne);else LM.delete(c.id);}}
+    // 育ち盛りの体は毎回作り直すと追いつかないので、細胞数が 15% 以上変わったとき（または細胞がなくなったとき）だけ作り直す
+    const stale=!e||(e.key!==k&&(Math.abs(c.cells.length-e.n)>=Math.max(1,e.n*0.15)||c.cells.length<e.n));
+    if(stale&&budget>0){budget--;const ne=buildLive(c);if(e)disposeLive(e);if(ne)LM.set(c.id,ne);else LM.delete(c.id);}}
   LM.forEach(e=>{e.mesh.visible=true;e.mesh.material=view==='both'?T3D.meshMatT:((e.clump.kills||0)>=3?T3D.meshMatH:T3D.meshMat);updateLive(e,P);});}
 
 const _m=HAS3D?new THREE.Matrix4():null,_c=HAS3D?new THREE.Color():null;
@@ -414,7 +416,9 @@ function render3Stats(){if(!W3)return;$('s3-t').textContent=W3.t;$('s3-n').textC
 // ================================================================ 説明
 $('explain').innerHTML=`
 <p><b>大きな生物は細胞の集まりです。</b>ヒトの体は約30兆個の細胞からなり（Sender, Fuchs &amp; Milo 2016）、どの細胞も単細胞の祖先の子孫です。細胞がまとまって新しい単位の「個体」になる出来事を<b>主要な進化的移行</b>と呼びます（Maynard Smith &amp; Szathmáry 1995; Michod 2007）。動物や植物の体の細胞は、ほぼすべてが1個の受精卵が分裂して離れなかったクローンで、裏切りが割に合わない血縁の高い集まりだけが複雑な体へ進みました（Grosberg &amp; Strathmann 2007; Fisher et al. 2013）。</p>
-<p><b>このシミュレーションでは</b>、①細胞が偶然くっついた 3D の塊を水槽に入れ、②鞭毛・筋肉・水の抵抗の物理で泳がせ（下の「物理」）、③消化細胞が餌や植物を食べ、光合成細胞が光で稼ぎ、④生き残って子を残した形だけが受け継がれます。<b>捕食者ははじめはいません。</b>消化・感覚・神経・運動の細胞と「眼」（神経に接した感覚細胞）をそろえた系統が、自分より小さな生き物を追いかけて食べる捕食者として、何世代か後に現れます（大型の獲物を食べる捕食の最古の証拠はカンブリア紀前期で、その前のエディアカラ紀には腐食や微生物マットの採食が先にあった: Bengtson 2002; Gehling &amp; Droser 2018; Zhao et al. 2022）。獲物は殻で防ぎ、毒で反撃し、感覚細胞で早く気づいて逃げます。子は小さな芽から設計図どおりに育ち、かじられた所は再生します。子の設計図には、細胞の追加・欠失・型の変化・部品の鏡像複製（左右対称の芽生え）・繰り返し・<b>付属肢</b>（体から外へ伸びる細胞の列。左右一対のことも）・<b>体節の追加</b>（体の端の輪切り一層をそっくり繰り返す）・<b>眼の芽生え</b>（前の表面の感覚細胞と、その下の神経細胞）が起きます。突き出た感覚細胞ほど遠くを感じ、肢の先の消化細胞は遠くの餌に届きます。</p>
+<p><b>体のでき方（発生）</b>：動物や植物の体は、別々の細胞が集まったものではなく、<b>1 個の細胞（受精卵・胞子）が分裂して離れずにできたクローン</b>です（単細胞のボトルネック: Grosberg &amp; Strathmann 2007）。遺伝子がもっているのは形そのものではなく<b>発生のしかた</b>で、進化で変わるのもこのプログラムです（エボデボ: Carroll 2005; Davidson &amp; Erwin 2006）。このシミュレーションの DNA は次を決めます。①分裂の回数（体の大きさ）と分裂の向き・後端の成長帯（体軸の伸長: Gillies &amp; Cabernard 2011）、②<b>位置情報</b>：前後・背腹・表面からの深さの濃度勾配（モルフォゲン）を各細胞が読み、遺伝子制御ネットワークの重みで細胞の型が決まる（Wolpert 1969 の位置情報）、③体節時計の周期的な信号（時計と波面モデル: Cooke &amp; Zeeman 1976）、④肢芽の位置・数・長さ（近位―遠位）、⑤左右相称か放射相称か、⑥<b>側方抑制</b>：となりの細胞と同じ型になりすぎた細胞は次に強い型へ切り替わる（ノッチ―デルタ: Collier et al. 1996）。体の細胞はみな同じ DNA をもち、位置によって違う型になります（細胞分化）。64 細胞以上の体は生殖細胞がないと子を残せません（ボルボックスの仲間の比較: Kirk 2005）。</p>
+<p><b>進化</b>：はじめは単細胞〜数細胞の生き物だけです。子は 1 個の細胞から始まり、親の DNA（少し変異あり。分裂回数は変わりやすく、まれに遺伝子の重複と転用: Ohno 1970）で育ちます。動物は、口に入る大きさの生き物を丸ごと飲み込みます（小さな体は自分より小さな単細胞を、消化細胞をもつ大きな体は自分の細胞数の 1/4 までの生き物を）。大きいほど食べられる相手が増え、獲物は大きくなるか殻・毒で逃れるので、多細胞化と大型化が有利になります（実験で確かめられている: Boraas et al. 1998; Herron et al. 2019）。小さな動物の主な餌は、水中の細菌と溶けた有機物の「スープ」で、植物のしみ出しと死がいの分解で補われます（微生物ループ: Azam et al. 1983）。単細胞〜3 細胞の体は、どの細胞も泳いで食べられる「何でも屋」で、大きな体になるほど細胞の分業が得になります（Michod 2007）。寿命は体の大きさの 1/4 乗に比例して長くなります（Lindstedt &amp; Calder 1981）。</p>
+<p><b>捕食者ははじめはいません。</b>消化・感覚・神経・運動の細胞と「眼」（神経に接した感覚細胞）をそろえた 16 細胞以上の系統が、自分より小さな生き物を追いかけて食べる捕食者として、何世代も後に現れます（大型の獲物を食べる捕食の最古の証拠はカンブリア紀前期: Bengtson 2002; Gehling &amp; Droser 2018; Zhao et al. 2022）。獲物は殻で防ぎ、毒で反撃し、感覚細胞で早く気づいて逃げます。かじられた所は、DNA がつくる体の形どおりに再生します。</p>
 <p><b>物理</b>：この大きさ（0.01〜1 mm）の生き物は、水の粘りが慣性よりずっと強い低レイノルズ数の世界にいます。力をかけるのをやめた瞬間に止まり、往復するだけの動きでは前に進めません（Purcell 1977）。そこで、①速度は「力 ÷ 水の抵抗」で決め（慣性なし）、②細長い部分は横に動かすほうが縦より 2 倍重い抵抗にし（抵抗力理論: Gray &amp; Hancock 1955; Lauga &amp; Powers 2009）、③鞭毛 1 本の推進力はクラミドモナスの測定（鞭毛 1 本あたり約 3.6 pN、細胞の速さ約 80 μm/s）に合わせ、④筋肉は縮む向きにだけ力を出し、縮む速さが速いほど力が落ちる（Hill 1938 の力―速度関係）ようにしています。⑤向きを変えるときは、目標へ回す側の鞭毛を強く打ち、目標側の筋肉を強く縮めます（クラミドモナスの走光性のような左右差）。⑥使うエネルギーは鞭毛と筋肉がした仕事 ÷ 効率（筋肉 25%）です。⑦細胞は型ごとに水との密度が違い、光合成細胞は浮きやすく（ガス胞・脂質）、殻の細胞は沈みやすくしています。</p>
 <p><b>形づくり</b>：生き残った体の細胞の表面の点を 3D ドロネー分割し（Bowyer 1981; Watson 1981）、近い点どうしの四面体だけを残した外側の面（アルファ形状: Edelsbrunner &amp; Mücke 1994）を、中点分割と体積を保つ平滑化（Taubin 1995）でなめらかにして、一つの皮膚をもつ体にします。水槽の生き物も、この体を細胞の動きに合わせて曲げながら描いています。</p>
 <p class="ref">くわしい設計と文献は CellGenesis_設計と文献.md の 6 章を参照。</p>`;
