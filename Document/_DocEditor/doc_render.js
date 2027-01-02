@@ -638,8 +638,11 @@
       if (!rows.length) return;
       var head = [].slice.call(rows[0].cells).map(function (c) { return LANGS[text(c)]; });
       var byHead = head.filter(Boolean).length > 1;
+      // 文字表: 左上のマスが言語名で、ほかの見出しがみな 1〜2 字（例: 左上「한국어」、見出し ㅏ ㅑ ㅓ …）の表は、表の中の字（左の列を除く）を全部その言語で読む
+      var grid = !byHead && head[0] && rows[0].cells.length > 2 && [].slice.call(rows[0].cells, 1).every(function (c) { return text(c).length <= 2; }) ? head[0] : null;
       rows.slice(1).forEach(function (r) {
         if (byHead) head.forEach(function (lang, i) { if (lang) add(r.cells[i], lang); });
+        else if (grid) [].slice.call(r.cells, 1).forEach(function (c) { add(c, grid); });
         else if (LANGS[text(r.cells[0])] && text(rows[0].cells[0]) === "言語") add(r.cells[1], LANGS[text(r.cells[0])]);
       });
     });
