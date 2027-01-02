@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Docs Editor</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; font-family: "Yu Gothic UI", "Meiryo", sans-serif; font-size: 14px; color: #222; }
+body { display: grid; grid-template-columns: 360px 1fr; grid-template-rows: 42px 1fr 24px; height: 100vh; }
+header { grid-column: 1 / 3; display: flex; align-items: center; gap: 8px; padding: 0 12px; background: #2b5797; color: #fff; }
+header b { font-size: 1.1em; }
+header .sp { flex: 1; }
+footer { grid-column: 1 / 3; padding: 3px 12px; background: #eef1f5; border-top: 1px solid #c9d2df; font-size: 0.9em; color: #444; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button { font: inherit; padding: 3px 10px; border: 1px solid #8aa2c8; background: #fff; border-radius: 4px; cursor: pointer; }
+button:hover { background: #e2eaf6; }
+button.main { background: #1f4e9c; color: #fff; border-color: #1f4e9c; }
+button.main:hover { background: #2b5fb8; }
+button.mini { padding: 0 5px; font-size: 0.8em; line-height: 1.6; }
+input[type=text], textarea { font: inherit; border: 1px solid #b9c4d4; border-radius: 3px; padding: 4px 8px; width: 100%; }
+
+/* 左: 全部の Docs の目次 */
+#toc { overflow-y: auto; background: #f4f6f9; border-right: 1px solid #c9d2df; padding: 10px 10px 40px; }
+#toc .top { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+#toc .top .name { flex: 1; font-weight: bold; font-size: 1.1em; }
+.kind { margin: 2px 0; }
+.kind .kind { margin-left: 16px; }
+.row { display: flex; align-items: center; gap: 3px; padding: 2px 4px; border-radius: 3px; min-height: 26px; }
+.row:hover { background: #e4eaf3; }
+.row .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 2px; }
+.row .ops { display: none; gap: 2px; }
+.row:hover .ops, .row.sel .ops { display: flex; }
+.kind > .row > .t { font-weight: bold; color: #1d3f75; }
+.kind > .row > .t::before { content: "▸ "; color: #7a8aa5; }
+.docs { margin: 0 0 2px 16px; }
+.docs .row .t { cursor: pointer; color: #1a55a5; }
+.docs .row .t::before { content: "・"; color: #999; }
+.docs .row.sel { background: #2b5797; }
+.docs .row.sel .t, .docs .row.sel .t::before { color: #fff; }
+.empty-kind { margin-left: 22px; color: #999; font-size: 0.85em; }
+
+/* 右: Page */
+#doc { display: flex; flex-direction: column; overflow: hidden; }
+#docHead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 14px 10px; border-bottom: 1px solid #dde3ec; }
+#docHead .path { color: #777; font-size: 0.85em; flex-basis: 100%; }
+#docName { font-size: 1.25em; font-weight: bold; flex: 1; min-width: 200px; }
+.tabs { display: flex; border: 1px solid #8aa2c8; border-radius: 4px; overflow: hidden; }
+.tabs button { border: 0; border-radius: 0; }
+.tabs button.on { background: #1f4e9c; color: #fff; }
+#tools { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 14px; border-bottom: 1px solid #dde3ec; background: #fafbfd; }
+#body { flex: 1; resize: none; border: 0; border-radius: 0; padding: 12px 14px; font-family: Consolas, "MS Gothic", monospace; line-height: 1.65; outline: none; }
+#preview { flex: 1; border: 0; width: 100%; background: #fff; }
+#welcome { padding: 30px 36px; color: #444; line-height: 1.9; max-width: 760px; }
+#welcome h2 { color: #1d3f75; }
+#docMeta { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 0.88em; color: #555; }
+#docMeta label { display: flex; align-items: center; gap: 4px; }
+#docMeta label.wide { flex: 1; min-width: 240px; }
+#docMeta label.wide input { flex: 1; }
+.st { font-size: 0.75em; padding: 0 5px; margin-left: 4px; border-radius: 8px; background: #e4eaf3; color: #445; white-space: nowrap; }
+.st.進行中 { background: #fde9c8; } .st.採用 { background: #d8ecd9; } .st.済, .st.見送り { background: #eee; color: #888; }
+.st.stale { background: #f6c4c4; color: #822; }
+#statusFilter { font-size: 0.8em; margin-left: auto; }
+.dirty::after { content: " ●"; color: #e8a33d; }
+
+#dlg { position: fixed; inset: 0; background: rgba(0,0,0,.25); display: none; align-items: center; justify-content: center; }
+#dlg .box { background: #fff; padding: 16px 20px; border-radius: 6px; min-width: 440px; max-width: 70vw; max-height: 80vh; overflow: auto; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+#dlg h3 { margin: 0 0 10px; }
+#dlg .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+#dlg ul { padding-left: 18px; }
+.hint { color: #777; font-size: 0.85em; }
+body:not(.opened) #toc > *, body:not(.opened) .need { display: none !important; }
+body.served #btnPick, body.served #btnLast { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <b>Docs Editor</b>
+  <span class="sp"></span>
+  <button id="btnPick" title="Docs のフォルダ(index.html のある所)を選ぶ">フォルダを開く</button>
+  <button id="btnLast" style="display:none"></button>
+  <button id="btnCheck" class="need" title="目次のファイルが無い・リンク切れ・流れ図の誤りを調べる">点検</button>
+  <button id="btnBuild" class="need" title="Page の .md や index.html の目次の設定を VS Code などで直したあと、フォルダに合わせて index.html を作り直す">index.html を作り直す</button>
+</header>
+
+<aside id="toc">
+  <div class="top">
+    <span class="name" id="idxTitle"></span>
+    <button class="mini" id="btnRenameAll" title="Docs 全体の名前を変える">名前</button>
+    <button class="mini" id="btnAddKind" title="一番上に Category を足す">+ Category</button>
+    <select id="statusFilter" title="状態(頭の項目)で Page を絞る" style="display:none"></select>
+  </div>
+  <div id="tree"></div>
+</aside>
+
+<section id="doc">
+  <div id="welcome">
+    <h2>Docs Editor</h2>
+    <p><b>1.</b> Docs のフォルダにある <b>EditDocs.bat</b> をダブルクリックすると、そのフォルダを開いた状態でこの画面が出る(すぐ直せる)。<br>
+    この画面を直接開いたときは、上の「フォルダを開く」で Docs のフォルダ(index.html のある所)を選ぶ。</p>
+    <p><b>2. 左の目次</b>に、全部の Page が Category ごとに並ぶ。行にマウスを置くとボタンが出る。</p>
+    <ul>
+      <li>Category: <b>+ Page</b>(新しく作る・目次に無いファイルを登録)、<b>+ Category</b>(下に Category を足す)、<b>名前</b>、<b>↑ ↓</b>、<b>削除</b></li>
+      <li>Page: 名前を押すと右に開く。<b>↑ ↓</b>、<b>削除</b>(ファイルを消す)</li>
+      <li>目次はフォルダから作る: フォルダ = Category、.md = Page。書いていない .md は後ろに名前順で足し、無くなった .md は外す</li>
+    </ul>
+    <p><b>3. 右</b>で Page の<b>名前</b>と<b>内容</b>を直して<b>保存</b>(Ctrl+S)。「見た目」で仕上がりを見る。</p>
+    <p>中身の正本は各 Page の .md。目次の並び順と名前は <b>index.html</b> の中(doc-index。人が直してもよい)。保存すると index.html(フォルダの一番上)を作り直す。<br>
+    読む人は <b>index.html をダブルクリック</b>するだけ(どのブラウザでも。左に目次、右に説明)。.md を VS Code などで直したときは「index.html を作り直す」を押す。</p>
+  </div>
+  <div id="docHead" class="need" style="display:none">
+    <span class="path" id="docPath"></span>
+    <input type="text" id="docName" placeholder="Page の名前">
+    <div class="tabs"><button id="tabEdit" class="on">内容</button><button id="tabView">見た目</button></div>
+    <button id="btnSave" class="main" title="Ctrl+S">保存</button>
+    <div id="docMeta" title="頭の項目(提案・作業中の資料の見張り)。空の項目は書かない。状態のある Page は保存すると 更新 が今日になる">
+      <label>状態 <select id="mStatus"></select></label>
+      <label>話題 <input type="text" id="m話題" size="8"></label>
+      <label class="wide">次 <input type="text" id="m次" placeholder="次の一手"></label>
+      <label>正本 <input type="text" id="m正本" size="22" placeholder="[名前](../Document/…md)"></label>
+      <label>期限 <input type="date" id="m期限"></label>
+      <span id="m更新" class="hint"></span>
+    </div>
+  </div>
+  <div id="tools" class="need" style="display:none">
+    <button data-ins="h2">見出し</button>
+    <button data-ins="table">表</button>
+    <button data-ins="note">囲み</button>
+    <button data-ins="flow">流れ図</button>
+    <button data-ins="seq">やり取りの図</button>
+    <button data-ins="img">絵</button>
+    <button data-ins="link">ほかの Page へのリンク</button>
+  </div>
+  <textarea id="body" class="need" spellcheck="false" style="display:none"></textarea>
+  <iframe id="preview" class="need" title="見た目" style="display:none"></iframe>
+</section>
+
+<footer id="status"></footer>
+<div id="dlg"><div class="box" id="dlgBox"></div></div>
+
+<script src="doc_render.js"></script>
+<script src="editor.js"></script>
+</body>
+</html>
