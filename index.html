@@ -1,106 +1,126 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ja">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GitHub HTMLファイルリスト</title>
-    <script>// GitHubリポジトリのユーザー名とリポジトリ名
-const username = 'kouzimiso';
-const repoName = 'study';
-
-// GitHub PagesのURLを生成する関数
-function generateGitHubPagesURL(fileName) {
-    return `https://${username}.github.io/${repoName}/Test/${fileName}`;
-}
-
-// GitHub APIからHTMLファイルのリストを取得する関数
-async function fetchHTMLFileList() {
-    const apiUrl = `https://api.github.com/repos/${username}/${repoName}/contents/Test`;
-    
-    try {
-        const response = await fetch(apiUrl);
-        const data = await response.json();
-
-        if (Array.isArray(data)) {
-            const fileList = document.getElementById('file-list');
-            data.forEach(item => {
-                if (item.type === 'file' && item.name.endsWith('.html')) {
-                    const listItem = document.createElement('li');
-                    const link = document.createElement('a');
-                    link.href = generateGitHubPagesURL(item.name); // GitHub PagesのURLを生成
-                    link.textContent = item.name;
-                    listItem.appendChild(link);
-                    fileList.appendChild(listItem);
-                }
-            });
-        } else {
-            console.error('GitHub APIからデータを取得できませんでした。');
-        }
-    } catch (error) {
-        console.error('エラーが発生しました: ', error);
-    }
-}
-
-// ページが読み込まれたらHTMLファイルのリストを取得
-window.addEventListener('load', fetchHTMLFileList);
-
-    </script>
-</head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>study ページ一覧</title>
 <style>
-    body {
-        font-family: Arial, sans-serif;
-        line-height: 1.6;
-        margin: 20px;
-    }
-    h1 {
-        color: #333;
-    }
-    code {
-        background-color: #f4f4f4;
-        padding: 2px 4px;
-        border-radius: 4px;
-    }
-    pre {
-        background-color: #f4f4f4;
-        padding: 10px;
-        border-radius: 4px;
-        overflow-x: auto;
-    }
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1f2328;--dim:#59636e;--line:#d8dee4;--acc:#0969da;--tag:#eef3fa}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--card:#161b22;--ink:#e6edf3;--dim:#9198a1;--line:#30363d;--acc:#4493f8;--tag:#1f2a37}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hiragino Sans","Yu Gothic",system-ui,-apple-system,sans-serif;line-height:1.6}
+main{max-width:980px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:22px;margin:0 0 4px}
+.lead{color:var(--dim);margin:0 0 20px;font-size:14px}
+h2{font-size:17px;margin:28px 0 10px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+a.card{display:block;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;color:var(--ink);text-decoration:none}
+a.card:hover{border-color:var(--acc)}
+a.card b{display:block;font-size:15px;color:var(--acc)}
+a.card span{display:block;font-size:13px;color:var(--dim);margin-top:2px}
+a.card .path{font-size:11px;font-family:ui-monospace,Consolas,monospace;margin-top:6px;word-break:break-all}
+.card b .tag,.tag{display:inline-block;margin-top:0;font-size:11px;padding:0 6px;border-radius:8px;background:var(--tag);color:var(--dim);margin-left:6px;vertical-align:2px}
+#search{width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;margin-bottom:6px}
+details{margin-top:28px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+summary{cursor:pointer;font-weight:bold}
+pre{background:var(--bg);padding:10px;border-radius:6px;overflow-x:auto}
+code{font-family:ui-monospace,Consolas,monospace}
+.note{font-size:12px;color:var(--dim)}
 </style>
 </head>
 <body>
+<main>
+  <h1>study ページ一覧</h1>
+  <p class="lead">kouzimiso/study の、ブラウザで開けるページの入口です。カードを押すと開きます（GitHub Pages）。</p>
+  <input id="search" type="search" placeholder="ページを検索（名前・説明・ファイル名）">
 
-<h1>WSL GitHub Access Guide</h1>
+  <h2>🌍 ゲーム・シミュレーション</h2>
+  <div class="grid" data-group>
+    <a class="card" href="Project/GamePlanet/GamePlanet.html"><b>GamePlanet（原初の惑星）</b><span>惑星の誕生から生命の進化までを見るシミュレーションゲーム</span><div class="path">Project/GamePlanet/GamePlanet.html</div></a>
+    <a class="card" href="Project/GamePlanet/CellGenesis.html"><b>CellGenesis（細胞から生命へ）</b><span>単細胞から、発生のプログラムで多細胞の生き物が進化する 3D の水槽。生まれた生き物は GamePlanet に送れる</span><div class="path">Project/GamePlanet/CellGenesis.html</div></a>
+    <a class="card" href="Project/GamePlanet/creature-test.html"><b>GamePlanet 生物テスト・図鑑<span class="tag">テスト</span></b><span>生物・進化・物理の自動テストと、体制の 3D ビューア</span><div class="path">Project/GamePlanet/creature-test.html</div></a>
+    <a class="card" href="Project/GamePlanet/creature-lab.html"><b>CreatureLab<span class="tag">テスト</span></b><span>自動生成した 3D の生き物を評価する実験ページ</span><div class="path">Project/GamePlanet/creature-lab.html</div></a>
+  </div>
 
-<h2>Prerequisites</h2>
-<ol>
+  <h2>📚 学習テキスト</h2>
+  <div class="grid" data-group>
+    <a class="card" href="Document/index.html"><b>4 言語の学習テキスト</b><span>日本語・英語・中国語・韓国語を、発音から Claude Code との相談・議論まで 5 段階で学ぶ（38 ページ）。文の横の ▶ で読み上げ。スマホでも読める</span><div class="path">Document/index.html</div></a>
+  </div>
 
-    <li>
-        <strong>Install Git on WSL</strong><br>
-        <pre><code>sudo apt update
-sudo apt install git</code></pre>
-    </li>
-    <li>
-        <strong>Navigate to Desired Directory</strong><br>
-        Move to the directory where you want to clone or pull the repository:
-        <pre><code>cd /path/to/your/directory</code></pre>
-    </li>
-    <li>
-        <strong>Clone the GitHub Repository</strong><br>
-        If cloning for the first time, use the following command (replace <code>username</code> and <code>repository</code> with your details):
-        <pre><code>git clone https://github.com/kouzimiso/study.git</code></pre>
-    </li>
-    <li>
-        <strong>Pull the Repository</strong><br>
-        If the repository already exists, pull the latest changes:
-        <pre><code>cd repository
-git pull</code></pre>
-    </li>
-</ol>
+  <h2>🧰 プロジェクトのツール</h2>
+  <div class="grid" data-group>
+    <a class="card" href="Project/Maps/index.html"><b>宿・空きマップ</b><span>広域ホテル空室マップ</span><div class="path">Project/Maps/index.html</div></a>
+    <a class="card" href="Project/TripScheduler/index.html"><b>TripScheduler</b><span>旅行の予定を立てる</span><div class="path">Project/TripScheduler/index.html</div></a>
+    <a class="card" href="Project/WebGantt/gantt.html"><b>スケジュール / ガント管理（Web 版）</b><span>ガントチャートで予定を管理</span><div class="path">Project/WebGantt/gantt.html</div></a>
+    <a class="card" href="Project/WebGantt/index.html"><b>スケジュール（サーバー版・E2E 暗号化）</b><span>暗号化して保存するスケジュール</span><div class="path">Project/WebGantt/index.html</div></a>
+    <a class="card" href="Project/WebGantt/note.html"><b>作業メモ</b><span>WebGantt のメモ</span><div class="path">Project/WebGantt/note.html</div></a>
+    <a class="card" href="flowchart.html"><b>Flowchart</b><span>フローチャート</span><div class="path">flowchart.html</div></a>
+    <a class="card" href="Project/ProcessAutomation/Sources/Test/test_analysis_program.html"><b>プログラム解析（ファイルごと枠付きノード）<span class="tag">テスト</span></b><span>D3.js によるプログラムの構造の表示</span><div class="path">Project/ProcessAutomation/Sources/Test/test_analysis_program.html</div></a>
+    <a class="card" href="Project/ProcessAutomation/Sources/Test/test_analysis_program2.html"><b>プログラム解析（グラフ）<span class="tag">テスト</span></b><span>D3.js によるグラフ表示</span><div class="path">Project/ProcessAutomation/Sources/Test/test_analysis_program2.html</div></a>
+  </div>
 
-    <h1>GitHub HTMLファイルリスト</h1>
-    <ul id="file-list"></ul>
+  <h2>🧪 テストプログラム（Test フォルダ）</h2>
+  <p class="note">Test フォルダの .html です。ここにない新しいページは、開いたときに GitHub から自動で追加します。</p>
+  <div class="grid" id="test-list" data-group></div>
 
-    <script src="script.js"></script>
+  <details>
+    <summary>WSL で GitHub のリポジトリを使う手順</summary>
+    <ol>
+      <li><strong>WSL に Git を入れる</strong><pre><code>sudo apt update
+sudo apt install git</code></pre></li>
+      <li><strong>作業するフォルダへ移動する</strong><pre><code>cd /path/to/your/directory</code></pre></li>
+      <li><strong>はじめて取ってくる（clone）</strong><pre><code>git clone https://github.com/kouzimiso/study.git</code></pre></li>
+      <li><strong>最新にする（pull）</strong><pre><code>cd study
+git pull</code></pre></li>
+    </ol>
+  </details>
+</main>
+<script>
+// Test フォルダのページ（名前と説明）。新しいページは GitHub API から自動で足す
+const TESTS=[
+  ['Analyze/Analyze.html','File Analyzer','ファイルの解析'],
+  ['Analyze/TestAnalyze.html','Test Results','テスト結果の表示'],
+  ['Analyze2.html','JSONLine to CSV Converter','JSON Lines を CSV に変換'],
+  ['AnalyzeTest.html','IE6 Test','IE6 での動作テスト'],
+  ['Count.html','ログ結果','ログの集計'],
+  ['DictionaryPattern.html','JSON ファイルの処理','辞書パターンで JSON を処理'],
+  ['Flowchart2.html','Graph','フローチャートのグラフ'],
+  ['JSONToCSV.html','JSONLine to CSV','JSON Lines を CSV に変換'],
+  ['JSONToCSV2.html','JSONLine to CSV（2）','JSON Lines を CSV に変換'],
+  ['JSONToCSV3.html','JSONLine to CSV（3）','JSON Lines を CSV に変換'],
+  ['Parse.html','Parse and Save as JSON','文字列を解析して JSON に保存'],
+  ['Parse2.html','String Processing','文字列の処理'],
+  ['Parse3.html','Program','プログラムの解析'],
+  ['Parse4.html','AST 解析','抽象構文木の解析'],
+  ['Parse5_convinator.html','C Parser','C 言語のパーサー（コンビネーター）'],
+  ['Parse6_NestingStructure.html','入れ子構造の解析','入れ子の括弧の解析'],
+  ['Parse7_calc.html','括弧に対応した四則演算パーサー','四則演算の計算'],
+  ['Parse8_calcConvinator.html','四則演算パーサー（コンビネーター）','パーサーコンビネーターで四則演算'],
+  ['Parse9_calcParsimmon.html','四則演算パーサー（Parsimmon）','Parsimmon で四則演算'],
+  ['Parse10_EquationConvinator.html','Equation Parser','式のパーサー'],
+  ['Parse11.NestingConvinator.html','ParserConvinator','入れ子のパーサーコンビネーター'],
+  ['Parse12_AST.html','AST Generator','抽象構文木の生成'],
+  ['SendWordCliant.html','文字列送信','文字列を送るクライアント'],
+  ['Swap.html','通貨ペアのスワップ比較','最近一週間のスワップ比較'],
+  ['SwapTable.html','Table Column Reorder','表の列の並べ替え'],
+  ['WebGantt.html','WebGantt','スケジュール（E2E 暗号化）'],
+  ['flowchart.html','Graph','フローチャート'],
+  ['flowchartdisplay.html','Graph（表示）','フローチャートの表示'],
+  ['tokenizer.html','StringTokenizer','文字列のトークン分割'],
+  ['travel-route-planner.html','RouteCharge v3','旅行ルートと充電の計画'],
+];
+function card(href,name,desc,path){const a=document.createElement('a');a.className='card';a.href=href;
+  a.innerHTML='<b></b><span></span><div class="path"></div>';a.querySelector('b').textContent=name;a.querySelector('span').textContent=desc;a.querySelector('.path').textContent=path;return a;}
+const list=document.getElementById('test-list'),known=new Set(TESTS.map(t=>t[0]));
+TESTS.forEach(([f,n,d])=>list.appendChild(card('Test/'+f,n,d,'Test/'+f)));
+// GitHub API で Test フォルダの新しい .html を探して足す（公開リポジトリなのでログイン不要。失敗しても上の一覧は使える）
+fetch('https://api.github.com/repos/kouzimiso/study/contents/Test').then(r=>r.ok?r.json():[]).then(items=>{
+  (Array.isArray(items)?items:[]).forEach(it=>{if(it.type==='file'&&it.name.endsWith('.html')&&!known.has(it.name))list.appendChild(card('Test/'+it.name,it.name.replace(/\.html$/,''),'新しいページ','Test/'+it.name));});
+  applySearch();}).catch(()=>{});
+// 検索
+const q=document.getElementById('search');
+function applySearch(){const s=q.value.trim().toLowerCase();document.querySelectorAll('a.card').forEach(a=>{a.style.display=!s||a.textContent.toLowerCase().includes(s)?'':'none';});}
+q.addEventListener('input',applySearch);
+</script>
 </body>
 </html>
